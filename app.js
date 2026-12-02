@@ -192,9 +192,12 @@ const QUOTE_SELECT_COLUMN_LIST = [
 let supportsProjectProfessionalRoleColumn = false;
 let supportsMeasurementNoteRowColumns = false;
 let supportsQuoteDisclaimerColumns = false;
+let supportsDownPaymentColumn = false;
 let quoteSchemaSupportChecked = false;
 
 const QUOTE_DISCLAIMER_COLUMNS = ["disclaimer_enabled", "disclaimer_text"];
+const DOWN_PAYMENT_COLUMN = "down_payment_percent";
+const DOWN_PAYMENT_PERCENT_OPTIONS = [50, 60, 70];
 
 const refs = {
   topAppMenuShell: document.querySelector(".top-app-menu-shell"),
@@ -219,6 +222,11 @@ const refs = {
   activeQuoteBarLabel: document.querySelector("#active-quote-bar-label"),
   activeQuoteTitle: document.querySelector("#active-quote-title"),
   activeQuoteDpValue: document.querySelector("#active-quote-dp-value"),
+  activeQuoteDpLabel: document.querySelector("#active-quote-dp-label"),
+  downpaymentLabel: document.querySelector("#downpayment-label"),
+  remainingLabel: document.querySelector("#remaining-label"),
+  downPaymentPolicySelect: document.querySelector("#down-payment-policy-select"),
+  downPaymentPolicyHint: document.querySelector("#down-payment-policy-hint"),
   activeQuoteDiscountLabel: document.querySelector("#active-quote-discount-label"),
   activeQuoteDiscountValue: document.querySelector("#active-quote-discount-value"),
   activeQuoteFinalTotal: document.querySelector("#active-quote-final-total"),
@@ -498,6 +506,11 @@ async function bootstrap() {
       renderQuoteWorkspace();
     });
   }
+  refs.downPaymentPolicySelect?.addEventListener("change", (event) => {
+    state.quoteMeta.downPaymentPercent = normalizeDownPaymentPercent(event.target.value);
+    persistDraftChange();
+    renderSummary();
+  });
   refs.pdfDisclaimerCheckbox?.addEventListener("change", (event) => {
     state.quoteMeta.disclaimerEnabled = Boolean(event.target.checked);
     persistDraftChange();
@@ -1335,6 +1348,7 @@ function applySession(session) {
     supportsProjectProfessionalRoleColumn = false;
     supportsMeasurementNoteRowColumns = false;
     supportsQuoteDisclaimerColumns = false;
+    supportsDownPaymentColumn = false;
     quoteSchemaSupportChecked = false;
     clearQueuedAutosave();
     runtime.authBusy = false;
@@ -1452,6 +1466,7 @@ function getDefaultQuoteMeta() {
     notes: "",
     disclaimerEnabled: false,
     disclaimerText: "",
+    downPaymentPercent: 50,
     deliveryAmount: "",
     deliveryIsFree: false,
     installationAmount: "",
@@ -2111,6 +2126,11 @@ async function handleSaveQuote(options = {}) {
             disclaimer_text: state.quoteMeta.disclaimerText,
           },
     ),
+    ...mapQuoteDownPaymentFromRow(
+      supportsDownPaymentColumn
+        ? savedQuote
+        : { [DOWN_PAYMENT_COLUMN]: state.quoteMeta.downPaymentPercent },
+    ),
     ...mapQuoteChargesMetaFromRow(savedQuote),
     createdAt: savedQuote.created_at || "",
     updatedAt: savedQuote.updated_at || "",
@@ -2232,6 +2252,7 @@ async function loadQuoteById(quoteId) {
     quoteReference: quoteResult.data.quote_reference || "",
     notes: quoteResult.data.notes || "",
     ...mapQuoteDisclaimerFromRow(quoteResult.data),
+    ...mapQuoteDownPaymentFromRow(quoteResult.data),
     ...mapQuoteChargesMetaFromRow(quoteResult.data),
     createdAt: quoteResult.data.created_at || "",
     updatedAt: quoteResult.data.updated_at || "",
@@ -2458,7 +2479,7 @@ function renderActiveQuoteBar() {
   const hasLoadedQuote = Boolean(state.quoteMeta.id);
   const shouldShow =
     hasLoadedQuote && window.scrollY > ACTIVE_QUOTE_BAR_REVEAL_SCROLL_Y;
-  const { discountAmount, finalTotal, half } = getSummaryTotals();
+  const { discountAmount, finalTotal, downPayment, downPaymentPercent } = getSummaryTotals();
   const discountInputValue = parseCurrencyLikeNumber(state.discountValue);
   const discountLabel = state.discountType === "percent"
     ? `${discountInputValue ?? 0}% Discount`
@@ -2472,7 +2493,10 @@ function renderActiveQuoteBar() {
     : "-";
   refs.activeQuoteTitle.title = hasLoadedQuote ? buildActiveQuoteTitle() : "";
   if (refs.activeQuoteDpValue) {
-    refs.activeQuoteDpValue.textContent = formatCurrency(half);
+    refs.activeQuoteDpValue.textContent = formatCurrency(downPayment);
+  }
+  if (refs.activeQuoteDpLabel) {
+    refs.activeQuoteDpLabel.textContent = `${downPaymentPercent}% DP`;
   }
   if (refs.activeQuoteDiscountValue) {
     refs.activeQuoteDiscountValue.textContent = formatCurrency(discountAmount);
@@ -2564,6 +2588,7 @@ function renderQuoteWorkspace() {
   refs.quoteNotes.value = state.quoteMeta.notes;
   syncClientDetailsFold();
   syncDisclaimerControls();
+  syncDownPaymentControls();
 
   if (refs.deliveryAmount) {
     refs.deliveryAmount.value = formatThousandsInputValue(state.quoteMeta.deliveryAmount);
@@ -4922,15 +4947,22 @@ function renderSummary() {
     state.discountType === "percent" ? "Enter percent" : "Enter amount";
 
 
-  const { subtotal, discountAmount, finalTotal, half } = getSummaryTotals();
+  const { subtotal, discountAmount, finalTotal, downPayment, remaining, downPaymentPercent } =
+    getSummaryTotals();
 
   document.querySelector("#subtotal-value").textContent = formatCurrency(subtotal);
   document.querySelector("#applied-discount-value").textContent =
     formatCurrency(discountAmount);
   document.querySelector("#final-total-value").textContent =
     formatCurrency(finalTotal);
-  document.querySelector("#downpayment-value").textContent = formatCurrency(half);
-  document.querySelector("#remaining-value").textContent = formatCurrency(half);
+  document.querySelector("#downpayment-value").textContent = formatCurrency(downPayment);
+  document.querySelector("#remaining-value").textContent = formatCurrency(remaining);
+  if (refs.downpaymentLabel) {
+    refs.downpaymentLabel.textContent = `${downPaymentPercent}% Downpayment`;
+  }
+  if (refs.remainingLabel) {
+    refs.remainingLabel.textContent = `${100 - downPaymentPercent}% Remaining Balance`;
+  }
   renderSummaryMaterialBreakdown();
   renderActiveQuoteBar();
   renderMaterialSqftFooter();
@@ -5398,14 +5430,48 @@ function getSummaryTotals() {
   const subtotal = getSubtotal();
   const discountAmount = getAppliedDiscountAmount();
   const finalTotal = Math.max(0, subtotal - discountAmount);
-  const half = finalTotal / 2;
+  const downPaymentPercent = getDownPaymentPercent();
+  // Rounded to the centavo so the down payment and balance always add up to the total.
+  const downPayment = Math.round(finalTotal * downPaymentPercent) / 100;
+  const remaining = finalTotal - downPayment;
 
   return {
     subtotal,
     discountAmount,
     finalTotal,
-    half,
+    downPayment,
+    remaining,
+    downPaymentPercent,
   };
+}
+
+function normalizeDownPaymentPercent(value) {
+  const percent = Number(value);
+  return DOWN_PAYMENT_PERCENT_OPTIONS.includes(percent) ? percent : 50;
+}
+
+function getDownPaymentPercent() {
+  return normalizeDownPaymentPercent(state.quoteMeta.downPaymentPercent);
+}
+
+function mapQuoteDownPaymentFromRow(row) {
+  return { downPaymentPercent: normalizeDownPaymentPercent(row?.[DOWN_PAYMENT_COLUMN]) };
+}
+
+// Admin Tools dropdown. The hint warns when the database cannot store the policy yet.
+function syncDownPaymentControls() {
+  const select = refs.downPaymentPolicySelect;
+  if (!select) {
+    return;
+  }
+  select.value = String(getDownPaymentPercent());
+  select.disabled = runtime.quoteBusy;
+  if (refs.downPaymentPolicyHint) {
+    const notStorable = Boolean(runtime.session) && quoteSchemaSupportChecked && !supportsDownPaymentColumn;
+    refs.downPaymentPolicyHint.textContent = notStorable
+      ? "Not saved with quotes yet: run the down payment SQL migration in Supabase. Until then this resets to 50% when a quote is reopened."
+      : "Down payment required for this quote. The balance is the remainder. Used in the summary, the quote bar, the contract PDF and the acknowledgement receipt. Saved with this quote.";
+  }
 }
 
 function getAppliedDiscountAmount(discountableSubtotal = getDiscountableSubtotal()) {
@@ -5995,6 +6061,7 @@ function buildCurrentQuoteFingerprint() {
     notes: state.quoteMeta.notes.trim(),
     disclaimerEnabled: Boolean(state.quoteMeta.disclaimerEnabled),
     disclaimerText: String(state.quoteMeta.disclaimerText || "").trim(),
+    downPaymentPercent: getDownPaymentPercent(),
     discountType: state.discountType,
     discountValue: state.discountValue,
     selectedMaterials: state.selectedMaterials.map((row) => ({
@@ -6454,7 +6521,8 @@ function buildContractPreviewData() {
     })
     .filter(Boolean);
 
-  const { subtotal, discountAmount, finalTotal, half } = getSummaryTotals();
+  const { subtotal, discountAmount, finalTotal, downPayment, remaining, downPaymentPercent } =
+    getSummaryTotals();
   const deliveryAmount = parseCurrencyLikeNumber(state.quoteMeta.deliveryAmount) || 0;
   const installationAmount = parseCurrencyLikeNumber(state.quoteMeta.installationAmount) || 0;
   const steamAmount = parseCurrencyLikeNumber(state.quoteMeta.steamAmount) || 0;
@@ -6491,8 +6559,10 @@ function buildContractPreviewData() {
     discountType,
     discountPercent,
     finalTotal,
-    downpayment: half,
-    remainingBalance: half,
+    downpayment: downPayment,
+    remainingBalance: remaining,
+    downPaymentPercent,
+    remainingPercent: 100 - downPaymentPercent,
   };
 }
 
@@ -6856,178 +6926,61 @@ function buildContractPaymentNoteItems() {
   ];
 }
 
-function buildContractPaymentOptionsItems(paymentOption = "luxe") {
+// Bank accounts for each Payment Options choice, as plain data. The Terms page draws each
+// account as one boxed line: Bank · Account name · Account number.
+function getContractPaymentOptionData(paymentOption = "luxe") {
   const option = normalizePdfPaymentOptions(paymentOption);
-  const paymentNoteItems = buildContractPaymentNoteItems();
+  const moniqueMetrobank = {
+    bank: "Metrobank",
+    name: "Monique Lorenzo Gregorio",
+    number: "494-349-463-4199",
+  };
 
   if (option === "jan-monique") {
-    return [
-      {
-        text: [
-          { text: "Account type: " },
-          { text: "BDO", bold: true, fontSize: 11.5 },
-        ],
-        font: "Roboto",
-      },
-      {
-        text: [
-          { text: "Account name: " },
-          { text: "Jan Robert A Gregorio", bold: true, fontSize: 11.5 },
-        ],
-      },
-      {
-        text: [
-          { text: "Account number: " },
-          { text: "0065-0018-4040", bold: true, fontSize: 11.5 },
-        ],
-      },
-      {
-        text: [
-          { text: "Account type: " },
-          { text: "Metrobank", bold: true, fontSize: 11.5 },
-        ],
-        font: "Roboto",
-        margin: [20, 6, 0, 4],
-      },
-      {
-        text: [
-          { text: "Account name: " },
-          { text: "Monique Lorenzo Gregorio", bold: true, fontSize: 11.5 },
-        ],
-      },
-      {
-        text: [
-          { text: "Account number: " },
-          { text: "494-349-463-4199", bold: true, fontSize: 11.5 },
-        ],
-      },
-      ...paymentNoteItems,
-    ];
+    return {
+      introRuns: null,
+      accounts: [
+        { bank: "BDO", name: "Jan Robert A Gregorio", number: "0065-0018-4040" },
+        moniqueMetrobank,
+      ],
+    };
   }
 
   if (option === "monique-elena") {
-    return [
-      {
-        text: [
-          { text: "Account type: " },
-          { text: "Metrobank", bold: true, fontSize: 11.5 },
-        ],
-        font: "Roboto",
-      },
-      {
-        text: [
-          { text: "Account name: " },
-          { text: "Monique Lorenzo Gregorio", bold: true, fontSize: 11.5 },
-        ],
-      },
-      {
-        text: [
-          { text: "Account number: " },
-          { text: "494-349-463-4199", bold: true, fontSize: 11.5 },
-        ],
-      },
-      {
-        text: [
-          { text: "Account type: " },
-          { text: "BDO", bold: true, fontSize: 11.5 },
-        ],
-        font: "Roboto",
-        margin: [20, 6, 0, 4],
-      },
-      {
-        text: [
-          { text: "Account name: " },
-          { text: "Ma. Elena P. Bernardo", bold: true, fontSize: 11.5 },
-        ],
-      },
-      {
-        text: [
-          { text: "Account number: " },
-          { text: "0110-1002-1573", bold: true, fontSize: 11.5 },
-        ],
-      },
-      ...paymentNoteItems,
-    ];
+    return {
+      introRuns: null,
+      accounts: [
+        moniqueMetrobank,
+        { bank: "BDO", name: "Ma. Elena P. Bernardo", number: "0110-1002-1573" },
+      ],
+    };
   }
 
   if (option === "monique") {
-    return [
-      {
-        text: [
-          { text: "Account type: " },
-          { text: "Metrobank", bold: true, fontSize: 11.5 },
-        ],
-        font: "Roboto",
-      },
-      {
-        text: [
-          { text: "Account name: " },
-          { text: "Monique Lorenzo Gregorio", bold: true, fontSize: 11.5 },
-        ],
-      },
-      {
-        text: [
-          { text: "Account number: " },
-          { text: "494-349-463-4199", bold: true, fontSize: 11.5 },
-        ],
-      },
-      ...paymentNoteItems,
-    ];
+    return { introRuns: null, accounts: [moniqueMetrobank] };
   }
 
   if (option === "jeremiah") {
-    return [
-      {
-        text: [
-          { text: "Account type: " },
-          { text: "BDO", bold: true, fontSize: 11.5 },
-        ],
-        font: "Roboto",
-      },
-      {
-        text: [
-          { text: "Account name: " },
-          { text: "Jeremiah C Bernardo", bold: true, fontSize: 11.5 },
-        ],
-      },
-      {
-        text: [
-          { text: "Account number: " },
-          { text: "0110-1001-2906", bold: true, fontSize: 11.5 },
-        ],
-      },
-      ...paymentNoteItems,
-    ];
+    return {
+      introRuns: null,
+      accounts: [{ bank: "BDO", name: "Jeremiah C Bernardo", number: "0110-1001-2906" }],
+    };
   }
 
-  return [
-    {
-      text: [
-        { text: "Online payment via " },
-        { text: "Metrobank", bold: true },
-        { text: " is accepted." },
-      ],
-      font: "Roboto",
-    },
-    {
-      text: [
-        { text: "Account name: " },
-        {
-          text: "LUXEHADE CURTAINS & WINDOW BLINDS INSTALLATION SERVICES",
-          font: "Roboto",
-          bold: true,
-          fontSize: 11.5,
-        },
-      ],
-    },
-    {
-      text: [
-        { text: "Account number: " },
-        { text: "494-3-49463610-8", font: "Roboto", bold: true, fontSize: 11.5 },
-      ],
-    },
-    ...paymentNoteItems,
-  ];
+  return {
+    introRuns: [
+      "Online payment via ",
+      { text: "Metrobank", bold: true },
+      " is accepted.",
+    ],
+    accounts: [
+      {
+        bank: "Metrobank",
+        name: "LUXEHADE CURTAINS & WINDOW BLINDS INSTALLATION SERVICES",
+        number: "494-3-49463610-8",
+      },
+    ],
+  };
 }
 
 function applyBrandTheme(organization = state.pdfOrganization) {
@@ -7111,18 +7064,38 @@ function getContractPdfBranding(organization, assets, { hideOrganization = false
 }
 
 const CONTRACT_TABLE_LINE_WIDTH = 0.75;
-// Letter page (612pt) minus 43.2pt margins = 525.6pt of content width. Both tables
-// fill exactly that so their edges line up: 8 columns + 4pt padding each side
-// (64pt) + 9 rules (6.75pt) + these widths (454pt) = 524.75pt.
-const CONTRACT_ORDER_TABLE_WIDTHS = [70, 60, 80, 44, 47, 47, 42, 64];
-// Totals table widths: [label column, amount column]. The label column stretches
-// so the table spans the same full content width as ORDER DETAILS.
-const CONTRACT_TOTALS_TABLE_WIDTHS = ["*", 181];
+// Order details columns: AREA, TYPE, CONTROL, W x H, SQFT, AMOUNT. TYPE stretches so
+// the table always spans the full content width (Letter page minus margins).
+const CONTRACT_ORDER_TABLE_WIDTHS = [48, "*", 62, 100, 40, 84];
+// The clean print has no prices, so no AMOUNT column.
+const CONTRACT_ORDER_CLEAN_TABLE_WIDTHS = [48, "*", 70, 110, 50];
+// Totals box that sits beside the payment schedule on the first page.
+const CONTRACT_TOTALS_BOX_WIDTH = 236;
 
-const PRINT_CLEAN_DATA_COLUMN_WIDTHS = [74, 64, 88, 46, 50, 50, 44];
-const PRINT_CLEAN_DATA_COLUMN_COUNT = PRINT_CLEAN_DATA_COLUMN_WIDTHS.length;
-const PRINT_CLEAN_TABLE_COLUMN_COUNT = PRINT_CLEAN_DATA_COLUMN_COUNT + 2;
-const PRINT_CLEAN_TABLE_LINE_WIDTH = CONTRACT_TABLE_LINE_WIDTH;
+// Blends hexA toward hexB by `amount` (0 = hexA, 1 = hexB). Used to derive soft
+// fills, light rules and a darker accent for small text from the brand colors.
+function mixHexColors(hexA, hexB, amount) {
+  const parse = (hex) => {
+    const clean = String(hex || "").replace("#", "");
+    const full =
+      clean.length === 3
+        ? clean
+            .split("")
+            .map((char) => char + char)
+            .join("")
+        : clean;
+    const value = parseInt(full, 16);
+    return full.length === 6 && Number.isFinite(value)
+      ? [(value >> 16) & 255, (value >> 8) & 255, value & 255]
+      : [0, 0, 0];
+  };
+  const from = parse(hexA);
+  const to = parse(hexB);
+  const mixed = from.map((channel, index) =>
+    Math.round(channel + (to[index] - channel) * amount),
+  );
+  return `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
 
 function buildContractPdfDefinition(
   contract,
@@ -7140,68 +7113,111 @@ function buildContractPdfDefinition(
 ) {
   const pageMargin = 43.2;
   const orderTableWidths = printClean
-    ? ["*", ...PRINT_CLEAN_DATA_COLUMN_WIDTHS, "*"]
+    ? CONTRACT_ORDER_CLEAN_TABLE_WIDTHS
     : CONTRACT_ORDER_TABLE_WIDTHS;
-  const totalsTableWidths = CONTRACT_TOTALS_TABLE_WIDTHS;
   const branding = getContractPdfBranding(organization, assets, { hideOrganization });
   const { borderColor, accentColor, textColor, lightFill, accentFill } = branding;
+  // Derived from the brand colors: a darker accent for small text (readable at print
+  // size), a soft fill for the client card, and light rules between table rows.
+  const accentTextColor = mixHexColors(accentColor, "#000000", 0.22);
+  const mutedColor = mixHexColors(textColor, "#ffffff", 0.4);
+  const softFill = mixHexColors(lightFill, "#ffffff", 0.5);
+  const ruleColor = mixHexColors(borderColor, "#ffffff", 0.45);
+  const normalizedOrganization = normalizePdfOrganization(organization);
+  const footerBrandName =
+    normalizedOrganization === "nds"
+      ? "NDS Trading"
+      : normalizedOrganization === "kk"
+        ? "Kurtina Kultura"
+        : "LUXESHADE Curtains & Blinds";
+
+  // Order details: no vertical rules, thin rules between lines, room headings that
+  // stay attached to their first line, labor breakdown rows attached to their line.
   const orderTableLayout = {
-    hLineColor: () => borderColor,
-    vLineColor: () => borderColor,
-    hLineWidth: () => PRINT_CLEAN_TABLE_LINE_WIDTH,
-    vLineWidth: (lineIndex) => {
-      if (!printClean) {
-        return PRINT_CLEAN_TABLE_LINE_WIDTH;
-      }
-      // Hide only the outer gutter edges; keep left/right borders on the data block.
-      if (lineIndex === 0 || lineIndex === PRINT_CLEAN_TABLE_COLUMN_COUNT) {
+    hLineWidth: (lineIndex, node) => {
+      const body = node.table.body;
+      if (lineIndex === 0 || lineIndex === 1) {
         return 0;
       }
-      return PRINT_CLEAN_TABLE_LINE_WIDTH;
-    },
-    paddingLeft: (columnIndex) => {
-      if (printClean && (columnIndex === 0 || columnIndex === PRINT_CLEAN_TABLE_COLUMN_COUNT - 1)) {
+      if (body[lineIndex - 1]?.[0]?.isRoomRow) {
         return 0;
       }
-      return 4;
-    },
-    paddingRight: (columnIndex) => {
-      if (printClean && (columnIndex === 0 || columnIndex === PRINT_CLEAN_TABLE_COLUMN_COUNT - 1)) {
+      if (body[lineIndex]?.[0]?.isDetailRow) {
         return 0;
       }
-      return 4;
+      return 0.5;
     },
-    paddingTop: () => 6,
-    paddingBottom: () => 6,
-  };
-  const totalsTableLayout = {
-    hLineColor: () => borderColor,
-    vLineColor: () => borderColor,
-    hLineWidth: () => CONTRACT_TABLE_LINE_WIDTH,
-    vLineWidth: () => CONTRACT_TABLE_LINE_WIDTH,
-    paddingLeft: () => 10,
-    paddingRight: () => 10,
-    paddingTop: () => 10,
-    paddingBottom: () => 10,
-  };
-  const formFieldLayout = {
-    hLineWidth: (rowIndex, node) => (rowIndex === 0 ? 0 : 0.75),
     vLineWidth: () => 0,
-    hLineColor: () => textColor,
-    paddingLeft: () => 0,
-    paddingRight: () => 0,
-    paddingTop: () => 0,
-    paddingBottom: () => 6,
+    hLineColor: () => ruleColor,
+    paddingLeft: () => 6,
+    paddingRight: () => 6,
+    paddingTop: (rowIndex, node) => (node.table.body[rowIndex]?.[0]?.isRoomRow ? 10 : 6),
+    paddingBottom: (rowIndex, node) => (node.table.body[rowIndex]?.[0]?.isRoomRow ? 3 : 6),
   };
-  const termsHeadingLayout = {
-    hLineWidth: (rowIndex, node) => (rowIndex === node.table.body.length ? 1.1 : 0),
+  // Totals box: one thin outline, grand total row filled with the accent.
+  const totalsBoxLayout = {
+    hLineWidth: (lineIndex, node) =>
+      lineIndex === 0 || lineIndex === node.table.body.length ? CONTRACT_TABLE_LINE_WIDTH : 0,
+    vLineWidth: (lineIndex, node) =>
+      lineIndex === 0 || lineIndex === node.table.widths.length ? CONTRACT_TABLE_LINE_WIDTH : 0,
+    hLineColor: () => borderColor,
+    vLineColor: () => borderColor,
+    paddingLeft: () => 12,
+    paddingRight: () => 12,
+    paddingTop: (rowIndex, node) => (rowIndex === node.table.body.length - 1 ? 9 : 5),
+    paddingBottom: (rowIndex, node) => (rowIndex === node.table.body.length - 1 ? 9 : 5),
+  };
+  // QUOTATION title row: a single accent rule underneath.
+  const headerRuleLayout = {
+    hLineWidth: (lineIndex, node) => (lineIndex === node.table.body.length ? 1.2 : 0),
     vLineWidth: () => 0,
     hLineColor: () => accentColor,
     paddingLeft: () => 0,
     paddingRight: () => 0,
     paddingTop: () => 0,
+    paddingBottom: () => 8,
+  };
+  // Client card: soft fill, no lines.
+  const clientCardLayout = {
+    hLineWidth: () => 0,
+    vLineWidth: () => 0,
+    fillColor: () => softFill,
+    paddingLeft: () => 16,
+    paddingRight: () => 16,
+    paddingTop: (rowIndex) => (rowIndex === 0 ? 12 : 4),
+    paddingBottom: (rowIndex, node) => (rowIndex === node.table.body.length - 1 ? 12 : 4),
+  };
+  // Payment schedule rows: label left, amount right, thin rule under each.
+  const scheduleRowLayout = {
+    hLineWidth: (lineIndex, node) => (lineIndex === node.table.body.length ? 0.5 : 0),
+    vLineWidth: () => 0,
+    hLineColor: () => ruleColor,
+    paddingLeft: () => 0,
+    paddingRight: () => 0,
+    paddingTop: () => 6,
     paddingBottom: () => 6,
   };
+
+  const buildClientCell = (label, value, { font } = {}) => ({
+    stack: [
+      { text: label, fontSize: 8, characterSpacing: 0.8, color: mutedColor },
+      { text: value, fontSize: 10.5, margin: [0, 2, 0, 0], ...(font ? { font } : {}) },
+    ],
+  });
+  const buildScheduleRow = (label, amount) => ({
+    table: {
+      widths: ["*", "auto"],
+      body: [[
+        { text: label, fontSize: 9.5 },
+        { text: formatPdfPesoAmount(amount), font: "Roboto", fontSize: 10, bold: true },
+      ]],
+    },
+    layout: scheduleRowLayout,
+  });
+  const clientContactLine =
+    [contract.contactNumber, contract.emailAddress]
+      .filter((value) => value && value !== "—")
+      .join("   ·   ") || "—";
   const termsSectionLayout = {
     hLineWidth: (rowIndex, node) => (rowIndex === node.table.body.length ? 0.9 : 0),
     vLineWidth: () => 0,
@@ -7211,112 +7227,6 @@ function buildContractPdfDefinition(
     paddingTop: () => 5,
     paddingBottom: () => 5,
   };
-
-  const buildField = (label, value) => ({
-    table: {
-      widths: [100, "*"],
-      body: [[
-        { text: label, color: textColor, margin: [0, 4, 8, 0] },
-        { text: value, color: textColor, margin: [0, 0, 0, 0] },
-      ]],
-    },
-    layout: formFieldLayout,
-    margin: [0, 0, 0, 10],
-  });
-
-  const buildTermsEntries = (entries) =>
-    entries.flatMap((entry, index) => [
-      {
-        text: `${index + 1}. ${entry.title}`,
-        bold: true,
-        margin: [0, index === 0 ? 0 : 6, 0, 4],
-      },
-      ...entry.items.map((item) => ({
-        text: `○ ${item}`,
-        margin: [14, 0, 0, 3],
-      })),
-    ]);
-
-  const buildTermsSection = (title, entries, { topMargin = 0 } = {}) => ({
-    stack: [
-      {
-        text: title.toUpperCase(),
-        bold: true,
-        fontSize: 10,
-        characterSpacing: 0.5,
-        margin: [0, topMargin, 0, 8],
-      },
-      ...buildTermsEntries(entries),
-    ],
-    margin: [0, 0, 0, 8],
-  });
-
-  const buildStyledTermsDocumentHeading = (title) => ({
-    table: {
-      widths: ["*"],
-      body: [[{
-        text: title.toUpperCase(),
-        bold: true,
-        fontSize: 13,
-        characterSpacing: 0.35,
-        color: textColor,
-      }]],
-    },
-    layout: termsHeadingLayout,
-    margin: [0, 0, 0, 10],
-  });
-
-  const buildStyledTermsEntries = (entries) =>
-    entries.flatMap((entry, index) => [
-      {
-        columns: [
-          {
-            width: 16,
-            text: `${index + 1}.`,
-            bold: true,
-            fontSize: 10.6,
-            color: accentColor,
-          },
-          {
-            width: "*",
-            text: entry.title,
-            bold: true,
-            ...(entry.titleFont ? { font: entry.titleFont } : {}),
-            fontSize: entry.titleFontSize || 10.7,
-            color: textColor,
-            lineHeight: 1.12,
-          },
-        ],
-        columnGap: 4,
-        margin: [0, index === 0 ? 0 : 8, 0, 4],
-      },
-      ...entry.items.map((item) => ({
-        margin: [20, 0, 0, 4],
-        ...(typeof item === "string" ? { text: item } : item),
-      })),
-    ]);
-
-  const buildStyledTermsSection = (title, entries, { topMargin = 0 } = {}) => ({
-    stack: [
-      {
-        table: {
-          widths: ["*"],
-          body: [[{
-            text: title.toUpperCase(),
-            bold: true,
-            fontSize: 11,
-            characterSpacing: 0.2,
-            color: textColor,
-            fillColor: lightFill,
-          }]],
-        },
-        layout: termsSectionLayout,
-        margin: [0, topMargin, 0, 10],
-      },
-      ...buildStyledTermsEntries(entries),
-    ],
-    margin: [0, 0, 0, 10],
-  });
 
   const orderDetailsTableNode = {
     table: {
@@ -7329,9 +7239,277 @@ function buildContractPdfDefinition(
         printClean,
         printLabor,
         laborRate,
+        accentTextColor,
+        mutedColor,
       }),
     },
     layout: orderTableLayout,
+  };
+
+  // ---- Terms & acceptance page (one page: summary strip, two columns, signatures) ----
+  const termsBodySize = 8.8;
+  const representativeLabel = hideOrganization
+    ? "Company representative"
+    : `${normalizedOrganization === "nds" ? "NDS Trading" : normalizedOrganization === "kk" ? "Kurtina Kultura" : "LUXESHADE"} representative`;
+
+  const termsText = (runs, extra = {}) => ({
+    text: runs,
+    fontSize: termsBodySize,
+    lineHeight: 1.3,
+    margin: [0, 0, 0, 4],
+    ...extra,
+  });
+  const termsTitle = (title) => ({ text: title, decoration: "underline" });
+  const termsEntry = (title, body) => termsText([termsTitle(title), `: ${body}`]);
+  const termsAmount = (amount) => ({
+    text: formatPdfPesoAmount(amount),
+    font: "Roboto",
+    bold: true,
+    fontSize: 9.4,
+  });
+  const termsSection = (number, title, children, { topMargin = 0 } = {}) => ({
+    stack: [
+      {
+        text: `${number} · ${title.toUpperCase()}`,
+        fontSize: 9.2,
+        characterSpacing: 0.6,
+        color: accentTextColor,
+        margin: [0, topMargin, 0, 5],
+      },
+      ...children,
+    ],
+  });
+  // Each bank account is one bordered line (Bank · Account name · Account number), all in
+  // Roboto so the name and digits read the same way throughout.
+  const paymentAccountLayout = {
+    hLineWidth: () => CONTRACT_TABLE_LINE_WIDTH,
+    vLineWidth: () => CONTRACT_TABLE_LINE_WIDTH,
+    hLineColor: () => borderColor,
+    vLineColor: () => borderColor,
+    paddingLeft: () => 7,
+    paddingRight: () => 7,
+    paddingTop: () => 4,
+    paddingBottom: () => 4,
+  };
+  const buildPaymentAccountBox = (account) => ({
+    table: {
+      widths: ["*"],
+      body: [[{
+        text: [
+          account.bank,
+          " · ",
+          account.name,
+          " · ",
+          { text: account.number, bold: true },
+        ],
+        font: "Roboto",
+        fontSize: termsBodySize,
+        lineHeight: 1.3,
+      }]],
+    },
+    layout: paymentAccountLayout,
+    margin: [0, 0, 0, 5],
+  });
+  const paymentOptionData = getContractPaymentOptionData(paymentOption);
+
+  const termsHeader = {
+    table: {
+      widths: ["*", "auto"],
+      body: [[
+        { text: "TERMS OF CONTRACT", fontSize: 16, characterSpacing: 1.8 },
+        hideOrganization
+          ? { text: "" }
+          : {
+              text: [
+                { text: "Client   ", fontSize: 9, color: mutedColor },
+                { text: contract.clientName, font: "Roboto", fontSize: 9.5 },
+              ],
+              alignment: "right",
+              margin: [0, 6, 0, 0],
+            },
+      ]],
+    },
+    layout: headerRuleLayout,
+    margin: [0, 0, 0, 10],
+  };
+
+  const buildGlanceCell = (label, value) => ({
+    stack: [
+      { text: label, fontSize: 7.5, characterSpacing: 0.7, color: accentTextColor },
+      { text: value, fontSize: 9, margin: [0, 2, 0, 0] },
+    ],
+  });
+  const termsGlance = {
+    table: {
+      widths: ["*", "*", "*", "*"],
+      body: [[
+        buildGlanceCell(
+          "PAYMENT",
+          `${contract.downPaymentPercent}% down · ${contract.remainingPercent}% on install`,
+        ),
+        buildGlanceCell("LEAD TIME", "12–14 working days"),
+        buildGlanceCell("ON-SITE WORK", "1–7 working days"),
+        buildGlanceCell("CANCELLATION", "Down payment\nNON-REFUNDABLE"),
+      ]],
+    },
+    layout: {
+      hLineWidth: () => 0,
+      // White rules between the four tiles read as gaps.
+      vLineWidth: (lineIndex) => (lineIndex === 0 || lineIndex === 4 ? 0 : 6),
+      vLineColor: () => "#ffffff",
+      fillColor: () => softFill,
+      paddingLeft: () => 9,
+      paddingRight: () => 9,
+      paddingTop: () => 7,
+      paddingBottom: () => 7,
+    },
+    margin: [0, 0, 0, 12],
+  };
+
+  const termsColumns = {
+    columns: [
+      {
+        width: "*",
+        stack: [
+          termsSection("1", "Payment Schedule and Conditions", [
+            termsText([
+              termsTitle(`Down Payment (${contract.downPaymentPercent}%)`),
+              ": ",
+              termsAmount(contract.downpayment),
+              ". Payable upon signing or approval of the contract.",
+            ]),
+            termsText([
+              termsTitle(`Final Payment (${contract.remainingPercent}%)`),
+              ": ",
+              termsAmount(contract.remainingBalance),
+              ". Payable on the same day of installation or within 24 hours upon completion of work.",
+            ]),
+            ...(hidePaymentOptions
+              ? []
+              : [
+                  termsText([termsTitle("Payment Options")], { margin: [0, 0, 0, 4] }),
+                  ...(paymentOptionData.introRuns
+                    ? [termsText(paymentOptionData.introRuns, { font: "Roboto", margin: [0, 0, 0, 4] })]
+                    : []),
+                  ...paymentOptionData.accounts.map(buildPaymentAccountBox),
+                  ...buildContractPaymentNoteItems().map((item) => ({
+                    ...item,
+                    fontSize: termsBodySize,
+                    lineHeight: 1.3,
+                    margin: [0, 0, 0, 3],
+                  })),
+                ]),
+          ]),
+          termsSection(
+            "2",
+            "Work and Delivery Lead Time",
+            [
+              termsEntry(
+                "Fabrication and Delivery",
+                "Typically 12 to 14 working days, if fabric is available, from the date of down payment or from the clearing date for check payments. This lead time covers the production and preparation of materials.",
+              ),
+              termsEntry(
+                "Approximate Completion Time On-Site",
+                "Generally 1 to 3 working days for small projects and 3 to 7 working days for big projects, depending on scope. Actual time may vary due to building administration requirements, power scheduling, access limitations, or unforeseen events.",
+              ),
+              termsEntry(
+                "Cooperation with Building or Project Management",
+                "The customer acknowledges that certain installation activities may require coordination with building management, such as permits, elevator scheduling, and access arrangements. Delays caused by building administration rules, weather, power interruptions, or similar external factors are beyond the supplier's control.",
+              ),
+            ],
+            { topMargin: 8 },
+          ),
+        ],
+      },
+      {
+        width: "*",
+        stack: [
+          termsSection("3", "Installation Work", [
+            termsEntry(
+              "Coverage of Installation",
+              "The installation includes fabrication and assembly of the contracted items and proper placement in the customer's designated area. The supplier will only be responsible for connecting and installing components directly related to the agreed work.",
+            ),
+            termsEntry(
+              "Exclusions",
+              "Electrical wiring, water lines, sanitary connections, or structural modifications not stated in the contract are excluded unless otherwise agreed in writing. Plumbing or electrical work requiring specialized trades remains the responsibility of the customer or a separately engaged licensed professional.",
+            ),
+            termsEntry(
+              "Building Permits and Approvals",
+              "The supplier shall secure the necessary building permits and condo work permits required for installation. Any associated permit fees may be charged to the customer if not included in the initial quotation.",
+            ),
+            termsEntry(
+              "Liability",
+              "The supplier will not be held liable for damage or incidents caused by existing building conditions such as defective pipes, concealed wiring, or structural issues. Damage resulting from negligence or mishandling by supplier personnel will be addressed in accordance with applicable local laws or as otherwise agreed by both parties. Fragile or delicate items should be removed or secured by the customer before installation to avoid damage.",
+            ),
+          ]),
+          termsSection(
+            "4",
+            "Customer Cancellation of Order",
+            [
+              termsEntry(
+                "No Refund Policy",
+                "Once a down payment has been made, it is strictly non-refundable under any circumstances after contract signing.",
+              ),
+            ],
+            { topMargin: 8 },
+          ),
+        ],
+      },
+    ],
+    columnGap: 24,
+  };
+
+  const buildSignatureLine = (label) => ({
+    width: "*",
+    stack: [
+      { text: "", margin: [0, 0, 0, 20] },
+      {
+        canvas: [{
+          type: "line",
+          x1: 0,
+          y1: 0,
+          x2: 148,
+          y2: 0,
+          lineWidth: 0.8,
+          lineColor: textColor,
+        }],
+      },
+      { text: label, fontSize: 8.5, color: mutedColor, margin: [0, 5, 0, 0] },
+    ],
+  });
+  const termsAcceptance = {
+    unbreakable: true,
+    margin: [0, 12, 0, 0],
+    table: {
+      widths: ["*"],
+      body: [[{
+        stack: [
+          {
+            text: "By signing below, the client accepts this quotation and the terms above.",
+            fontSize: 9.5,
+            margin: [0, 0, 0, 14],
+          },
+          {
+            columns: [
+              buildSignatureLine("Client signature over printed name"),
+              buildSignatureLine("Date signed"),
+              buildSignatureLine(representativeLabel),
+            ],
+            columnGap: 18,
+          },
+        ],
+      }]],
+    },
+    layout: {
+      hLineWidth: () => CONTRACT_TABLE_LINE_WIDTH,
+      vLineWidth: () => CONTRACT_TABLE_LINE_WIDTH,
+      hLineColor: () => borderColor,
+      vLineColor: () => borderColor,
+      paddingLeft: () => 14,
+      paddingRight: () => 14,
+      paddingTop: () => 10,
+      paddingBottom: () => 10,
+    },
   };
 
   const contractPdfDefinition = {
@@ -7340,26 +7518,41 @@ function buildContractPdfDefinition(
     footer: printBlank
       ? undefined
       : (currentPage, pageCount) => ({
-        text: `Page ${currentPage} of ${pageCount}`,
-        alignment: "right",
-        color: accentColor,
-        fontSize: 9,
-        margin: [pageMargin, 12, pageMargin, 22],
+        margin: [pageMargin, 8, pageMargin, 0],
+        stack: [
+          ...(hideOrganization
+            ? []
+            : [{
+              canvas: [{
+                type: "line",
+                x1: 0,
+                y1: 0,
+                x2: 612 - pageMargin * 2,
+                y2: 0,
+                lineWidth: 0.5,
+                lineColor: ruleColor,
+              }],
+              margin: [0, 0, 0, 6],
+            }]),
+          {
+            columns: [
+              {
+                width: "*",
+                text: hideOrganization ? "" : footerBrandName,
+                fontSize: 8.5,
+                color: mutedColor,
+              },
+              {
+                width: "auto",
+                text: `Page ${currentPage} of ${pageCount}`,
+                fontSize: 9,
+                color: accentTextColor,
+                alignment: "right",
+              },
+            ],
+          },
+        ],
       }),
-    // With a disclaimer, the totals no longer force a page break. Start the Terms
-    // on a new page only if they would share a page with the totals; if the
-    // disclaimer already moved to a new page, the Terms follow it directly.
-    // pdfmake 0.3 passes a query object; 0.2 passes the node arrays directly.
-    pageBreakBefore: (currentNode, nodeQueries, _nodesOnNextPage, previousNodesArg) => {
-      if (currentNode.id !== "contract-terms-start" || !contract.disclaimerText) {
-        return false;
-      }
-      const previousNodesOnPage =
-        typeof nodeQueries?.getPreviousNodesOnPage === "function"
-          ? nodeQueries.getPreviousNodesOnPage()
-          : previousNodesArg || [];
-      return previousNodesOnPage.some((node) => node.id === "contract-totals-block");
-    },
     defaultStyle: {
       font: "TenorSans",
       fontSize: 10,
@@ -7382,36 +7575,41 @@ function buildContractPdfDefinition(
             ? []
             : [
           {
-            text: "CLIENT INFORMATION",
-            alignment: "center",
-            fontSize: 12,
-            characterSpacing: 1.2,
-            margin: [0, 0, 0, 22],
+            table: {
+              widths: ["*", "auto"],
+              body: [[
+                { text: "QUOTATION", fontSize: 20, characterSpacing: 2.4 },
+                {
+                  text: [
+                    { text: "Date   ", fontSize: 9, color: mutedColor },
+                    { text: contract.quoteDate, font: "Roboto", fontSize: 10 },
+                  ],
+                  alignment: "right",
+                  margin: [0, 9, 0, 0],
+                },
+              ]],
+            },
+            layout: headerRuleLayout,
+            margin: [0, 6, 0, 14],
           },
           {
-            columns: [
-              {
-                width: "*",
-                stack: [
-                  buildField("Date", contract.quoteDate),
-                  buildField("Client's Name", contract.clientName),
-                  buildField("Contact No.", contract.contactNumber),
+            table: {
+              widths: ["*", "*"],
+              body: [
+                [
+                  buildClientCell("CLIENT", contract.clientName),
+                  buildClientCell("PROJECT ADDRESS", contract.clientAddress),
                 ],
-              },
-              {
-                width: 18,
-                text: "",
-              },
-              {
-                width: "*",
-                stack: [
-                  buildField("Client's Address", contract.clientAddress),
-                  buildField(contract.projectProfessionalLabel, contract.projectArchitect),
-                  buildField("Email Address", contract.emailAddress),
+                [
+                  buildClientCell("CONTACT", clientContactLine, { font: "Roboto" }),
+                  buildClientCell(
+                    String(contract.projectProfessionalLabel || "").toUpperCase(),
+                    contract.projectArchitect,
+                  ),
                 ],
-              },
-            ],
-            columnGap: 18,
+              ],
+            },
+            layout: clientCardLayout,
           },
             ]),
           ...(contract.notes && !printBlank && !hideOrganization
@@ -7435,12 +7633,11 @@ function buildContractPdfDefinition(
             ? []
             : [{
             text: "ORDER DETAILS",
-            fontSize: 10,
-            bold: true,
+            fontSize: 9,
             characterSpacing: 1.2,
-            color: accentColor,
+            color: accentTextColor,
             alignment: printClean ? "center" : "left",
-            margin: [0, 26, 0, 10],
+            margin: [0, 18, 0, 6],
           }]),
           {
             ...orderDetailsTableNode,
@@ -7451,121 +7648,155 @@ function buildContractPdfDefinition(
             : [{
             stack: [
               {
-                table: {
-                  widths: totalsTableWidths,
-                  body: (() => {
-                    const buildTotalsRow = (
-                      label,
-                      value,
-                      { isTotal = false, isCheckpoint = false } = {},
-                    ) => {
-                      const rowFill = isTotal ? accentFill : isCheckpoint ? lightFill : null;
-                      return [
-                        {
-                          text: label,
-                          bold: true,
-                          ...(isTotal ? { fontSize: 14 } : {}),
-                          ...(rowFill ? { fillColor: rowFill } : {}),
-                        },
-                        {
-                          text: value,
-                          font: "Roboto",
-                          alignment: "right",
-                          ...(isTotal ? { bold: true, fontSize: 14 } : {}),
-                          ...(rowFill ? { fillColor: rowFill } : {}),
-                        },
-                      ];
-                    };
-                    // Deductions get a leading minus sign (U+2212) so they read as subtractions.
-                    const formatDeduction = (amount) => `−${formatPdfPesoAmount(amount)}`;
-                    // Free services keep their list price, with a bold accent-colored (FREE) tag.
-                    const formatServiceValue = (service) =>
-                      service.isFree
-                        ? [
-                            formatPdfPesoAmount(service.amount),
-                            { text: " (FREE)", bold: true, color: accentColor },
-                          ]
-                        : formatPdfPesoAmount(service.amount);
+                columns: [
+                  {
+                    width: "*",
+                    stack: [
+                      {
+                        text: "PAYMENT SCHEDULE",
+                        fontSize: 9,
+                        characterSpacing: 1.2,
+                        color: accentTextColor,
+                        margin: [0, 0, 0, 4],
+                      },
+                      buildScheduleRow(
+                        `${contract.downPaymentPercent}% down payment, upon signing`,
+                        contract.downpayment,
+                      ),
+                      buildScheduleRow(
+                        `${contract.remainingPercent}% balance, on installation day`,
+                        contract.remainingBalance,
+                      ),
+                      {
+                        text: hidePaymentOptions
+                          ? "The full terms follow in the Terms of Contract."
+                          : "Bank details and the full terms follow in the Terms of Contract.",
+                        color: mutedColor,
+                        fontSize: 9,
+                        lineHeight: 1.3,
+                        margin: [0, 8, 0, 0],
+                      },
+                    ],
+                  },
+                  {
+                    width: CONTRACT_TOTALS_BOX_WIDTH,
+                    table: {
+                      widths: ["*", "auto"],
+                      body: (() => {
+                        const buildTotalsRow = (
+                          label,
+                          value,
+                          { isTotal = false, isCheckpoint = false } = {},
+                        ) => {
+                          const rowFill = isTotal ? accentFill : isCheckpoint ? lightFill : null;
+                          return [
+                            {
+                              text: label,
+                              fontSize: isTotal ? 11.5 : 10,
+                              ...(rowFill ? { fillColor: rowFill } : {}),
+                            },
+                            {
+                              text: value,
+                              font: "Roboto",
+                              alignment: "right",
+                              fontSize: isTotal ? 14 : 10,
+                              ...(isTotal ? { bold: true } : {}),
+                              ...(rowFill ? { fillColor: rowFill } : {}),
+                            },
+                          ];
+                        };
+                        // Deductions get a leading minus sign (U+2212) so they read as subtractions.
+                        const formatDeduction = (amount) => `−${formatPdfPesoAmount(amount)}`;
+                        // Free services keep their list price, with a bold accent-colored (FREE) tag.
+                        const formatServiceValue = (service) =>
+                          service.isFree
+                            ? [
+                                formatPdfPesoAmount(service.amount),
+                                { text: " (FREE)", bold: true, color: accentTextColor },
+                              ]
+                            : formatPdfPesoAmount(service.amount);
 
-                    // Layout: Sub Total (measurements) → services at list price → Total
-                    // → Discount (discount field + free services) → Grand Total.
-                    const services = [
-                      ["Delivery", contract.deliveryAmount, contract.deliveryIsFree],
-                      ["Installation", contract.installationAmount, contract.installationIsFree],
-                      ["Steam", contract.steamAmount, contract.steamIsFree],
-                    ]
-                      .map(([label, amount, isFree]) => ({
-                        label,
-                        amount: Number(amount) || 0,
-                        isFree: Boolean(isFree),
-                      }))
-                      .filter((service) => service.amount > 0);
+                        // Layout: Sub Total (measurements) → services at list price → Total
+                        // → Discount (discount field + free services) → Grand Total.
+                        const services = [
+                          ["Delivery", contract.deliveryAmount, contract.deliveryIsFree],
+                          ["Installation", contract.installationAmount, contract.installationIsFree],
+                          ["Steam", contract.steamAmount, contract.steamIsFree],
+                        ]
+                          .map(([label, amount, isFree]) => ({
+                            label,
+                            amount: Number(amount) || 0,
+                            isFree: Boolean(isFree),
+                          }))
+                          .filter((service) => service.amount > 0);
 
-                    const paidServicesTotal = services
-                      .filter((service) => !service.isFree)
-                      .reduce((sum, service) => sum + service.amount, 0);
-                    const allServicesTotal = services.reduce(
-                      (sum, service) => sum + service.amount,
-                      0,
-                    );
-                    const measurementsSubtotal = contract.subtotal - paidServicesTotal;
-                    const grossTotal = measurementsSubtotal + allServicesTotal;
+                        const paidServicesTotal = services
+                          .filter((service) => !service.isFree)
+                          .reduce((sum, service) => sum + service.amount, 0);
+                        const allServicesTotal = services.reduce(
+                          (sum, service) => sum + service.amount,
+                          0,
+                        );
+                        const measurementsSubtotal = contract.subtotal - paidServicesTotal;
+                        const grossTotal = measurementsSubtotal + allServicesTotal;
 
-                    const rows = [
-                      buildTotalsRow("Sub Total", formatPdfPesoAmount(measurementsSubtotal)),
-                    ];
+                        const rows = [
+                          buildTotalsRow("Sub Total", formatPdfPesoAmount(measurementsSubtotal)),
+                        ];
 
-                    services.forEach((service) => {
-                      rows.push(
-                        buildTotalsRow(service.label, formatServiceValue(service)),
-                      );
-                    });
+                        services.forEach((service) => {
+                          rows.push(
+                            buildTotalsRow(service.label, formatServiceValue(service)),
+                          );
+                        });
 
-                    if (services.length) {
-                      rows.push(
-                        buildTotalsRow("Total", formatPdfPesoAmount(grossTotal), {
-                          isCheckpoint: true,
-                        }),
-                      );
-                    }
+                        if (services.length) {
+                          rows.push(
+                            buildTotalsRow("Total", formatPdfPesoAmount(grossTotal), {
+                              isCheckpoint: true,
+                            }),
+                          );
+                        }
 
-                    const discountAmount =
-                      contract.hasDiscount && Number(contract.discountAmount) > 0
-                        ? Number(contract.discountAmount)
-                        : 0;
-                    // One Discount row covers every deduction: the discount field plus
-                    // free services (already marked (FREE) above).
-                    const freeServicesTotal = allServicesTotal - paidServicesTotal;
-                    const allDiscounts = discountAmount + freeServicesTotal;
-                    if (allDiscounts > 0) {
-                      // The % suffix only describes the row when nothing else is folded in.
-                      const discountSuffix =
-                        freeServicesTotal === 0 &&
-                        contract.discountType === "percent" &&
-                        Number(contract.discountPercent) > 0
-                          ? ` (${Number(contract.discountPercent)}%)`
-                          : "";
-                      rows.push(
-                        buildTotalsRow(`Discount${discountSuffix}`, formatDeduction(allDiscounts)),
-                      );
-                    }
+                        const discountAmount =
+                          contract.hasDiscount && Number(contract.discountAmount) > 0
+                            ? Number(contract.discountAmount)
+                            : 0;
+                        // One Discount row covers every deduction: the discount field plus
+                        // free services (already marked (FREE) above).
+                        const freeServicesTotal = allServicesTotal - paidServicesTotal;
+                        const allDiscounts = discountAmount + freeServicesTotal;
+                        if (allDiscounts > 0) {
+                          // The % suffix only describes the row when nothing else is folded in.
+                          const discountSuffix =
+                            freeServicesTotal === 0 &&
+                            contract.discountType === "percent" &&
+                            Number(contract.discountPercent) > 0
+                              ? ` (${Number(contract.discountPercent)}%)`
+                              : "";
+                          rows.push(
+                            buildTotalsRow(`Discount${discountSuffix}`, formatDeduction(allDiscounts)),
+                          );
+                        }
 
-                    rows.push(
-                      buildTotalsRow("Grand Total", formatPdfPesoAmount(contract.finalTotal), {
-                        isTotal: true,
-                      }),
-                    );
+                        rows.push(
+                          buildTotalsRow("Grand Total", formatPdfPesoAmount(contract.finalTotal), {
+                            isTotal: true,
+                          }),
+                        );
 
-                    return rows;
-                  })(),
-                },
-                layout: totalsTableLayout,
+                        return rows;
+                      })(),
+                    },
+                    layout: totalsBoxLayout,
+                  },
+                ],
+                columnGap: 24,
               },
             ],
             id: "contract-totals-block",
             unbreakable: true,
-            margin: [0, 14, 0, 0],
-            ...(contract.disclaimerText ? {} : { pageBreak: "after" }),
+            margin: [0, 16, 0, 0],
           }]),
           ...(contract.disclaimerText
             ? [
@@ -7620,151 +7851,8 @@ function buildContractPdfDefinition(
         : [
       {
         id: "contract-terms-start",
-        stack: [
-          buildStyledTermsDocumentHeading("Terms of Contract"),
-          buildStyledTermsSection("Section 1. Payment Schedule and Conditions", [
-            {
-              title: "Down Payment (50%)",
-              items: [
-                {
-                  text: [
-                    { text: "Amount: " },
-                    { text: formatPdfPesoAmount(contract.downpayment), bold: true },
-                  ],
-                  font: "Roboto",
-                  fontSize: 11.5,
-                },
-                "Payable upon signing or approval of the contract.",
-              ],
-            },
-            {
-              title: "Final Payment (50%)",
-              items: [
-                {
-                  text: [
-                    { text: "Amount: " },
-                    { text: formatPdfPesoAmount(contract.remainingBalance), bold: true },
-                  ],
-                  font: "Roboto",
-                  fontSize: 11.5,
-                },
-                "Payable on the same day of installation or within 24 hours upon completion of work.",
-              ],
-            },
-            ...(hidePaymentOptions
-              ? []
-              : [
-                  {
-                    title: "Payment Options",
-                    items: buildContractPaymentOptionsItems(paymentOption),
-                  },
-                ]),
-          ]),
-          buildStyledTermsSection("Section 2. Work and Delivery Lead Time", [
-            {
-              title: "Fabrication and Delivery",
-              items: [
-                "Typically 12 to 14 working days, if fabric is available, from the date of down payment or from the clearing date for check payments.",
-                "This lead time covers the production and preparation of materials.",
-              ],
-            },
-            {
-              title: "Approximate Completion Time On-Site",
-              items: [
-                "Generally 1 to 3 working days for small projects and 3 to 7 working days for big projects, depending on scope.",
-                "Actual time may vary due to building administration requirements, power scheduling, access limitations, or unforeseen events.",
-              ],
-            },
-            {
-              title: "Cooperation with Building or Project Management",
-              items: [
-                "The customer acknowledges that certain installation activities may require coordination with building management, such as permits, elevator scheduling, and access arrangements.",
-                "Delays caused by building administration rules, weather, power interruptions, or similar external factors are beyond the supplier's control.",
-              ],
-            },
-          ], { topMargin: 8 }),
-        ],
-      },
-      {
-        stack: [
-          buildStyledTermsSection("Section 3. Installation Work", [
-            {
-              title: "Coverage of Installation",
-              items: [
-                "The installation includes fabrication and assembly of the contracted items and proper placement in the customer's designated area.",
-                "The supplier will only be responsible for connecting and installing components directly related to the agreed work.",
-              ],
-            },
-            {
-              title: "Exclusions",
-              items: [
-                "Electrical wiring, water lines, sanitary connections, or structural modifications not stated in the contract are excluded unless otherwise agreed in writing.",
-                "Plumbing or electrical work requiring specialized trades remains the responsibility of the customer or a separately engaged licensed professional.",
-              ],
-            },
-            {
-              title: "Building Permits and Approvals",
-              items: [
-                "The supplier shall secure the necessary building permits and condo work permits required for installation.",
-                "Any associated permit fees may be charged to the customer if not included in the initial quotation.",
-              ],
-            },
-            {
-              title: "Liability",
-              items: [
-                "The supplier will not be held liable for damage or incidents caused by existing building conditions such as defective pipes, concealed wiring, or structural issues.",
-                "Damage resulting from negligence or mishandling by supplier personnel will be addressed in accordance with applicable local laws or as otherwise agreed by both parties.",
-                "Fragile or delicate items should be removed or secured by the customer before installation to avoid damage.",
-              ],
-            },
-          ]),
-        ],
-      },
-      {
         pageBreak: "before",
-        stack: [
-          buildStyledTermsSection("Section 4. Customer Cancellation of Order", [
-            {
-              title: "No Refund Policy",
-              items: [
-                "Once a down payment has been made, it is strictly non-refundable under any circumstances after contract signing.",
-              ],
-            },
-          ]),
-          {
-            stack: [
-              {
-                text: [{ text: "Dated: ", bold: true }, contract.quoteDate],
-                margin: [0, 88, 0, 24],
-              },
-              {
-                columns: [
-                  {
-                    width: "*",
-                    stack: [
-                      { text: "", margin: [0, 0, 0, 26] },
-                      { canvas: [{ type: "line", x1: 0, y1: 0, x2: 220, y2: 0, lineWidth: 1, lineColor: textColor }] },
-                      { text: "Company Representative", margin: [0, 6, 0, 0] },
-                    ],
-                  },
-                  {
-                    width: 24,
-                    text: "",
-                  },
-                  {
-                    width: "*",
-                    stack: [
-                      { text: "", margin: [0, 0, 0, 26] },
-                      { canvas: [{ type: "line", x1: 0, y1: 0, x2: 220, y2: 0, lineWidth: 1, lineColor: textColor }] },
-                      { text: "Client Signature", margin: [0, 6, 0, 0] },
-                    ],
-                  },
-                ],
-              },
-            ],
-            unbreakable: true,
-          },
-        ],
+        stack: [termsHeader, termsGlance, termsColumns, termsAcceptance],
       },
       ]),
     ],
@@ -7805,64 +7893,52 @@ function shouldShowContractLineLaborBreakdown(item, printLabor, installationStea
 
 function buildContractPdfOrderTableBody(
   lineItems,
-  { headerFill, printClean = false, printLabor = false, laborRate = 0 } = {},
+  {
+    headerFill,
+    printClean = false,
+    printLabor = false,
+    laborRate = 0,
+    accentTextColor = "#000000",
+    mutedColor = "#6b6158",
+  } = {},
 ) {
-  const buildHeaderCell = (text) => ({
+  const columnCount = printClean ? 5 : 6;
+
+  const buildHeaderCell = (text, alignment = "left") => ({
     text,
-    font: "Roboto",
-    bold: true,
     fillColor: headerFill,
-    alignment: "center",
-    verticalAlignment: "middle",
-    fontSize: 9.4,
-    color: "#000000",
-    characterSpacing: 0.2,
+    alignment,
+    fontSize: 8,
+    characterSpacing: 0.9,
   });
 
-  const buildSideSpacerCell = () => ({
-    text: "",
-    border: [false, false, false, false],
-  });
-
-  const contractColumnCount = printClean
-    ? PRINT_CLEAN_DATA_COLUMN_COUNT
-    : CONTRACT_ORDER_TABLE_WIDTHS.length;
-  const tableColumnCount = printClean ? PRINT_CLEAN_TABLE_COLUMN_COUNT : contractColumnCount;
-
-  const dataHeaderRow = [
+  const headerRow = [
     buildHeaderCell("AREA"),
     buildHeaderCell("TYPE"),
-    buildHeaderCell("MATERIAL CODE"),
     buildHeaderCell("CONTROL"),
-    buildHeaderCell("WIDTH"),
-    buildHeaderCell("HEIGHT"),
-    buildHeaderCell("SQFT"),
+    buildHeaderCell("W × H (MM)", "right"),
+    buildHeaderCell("SQFT", "right"),
   ];
   if (!printClean) {
-    dataHeaderRow.push(buildHeaderCell("SRP"));
+    headerRow.push(buildHeaderCell("AMOUNT", "right"));
   }
-
-  const headerRow = printClean
-    ? [buildSideSpacerCell(), ...dataHeaderRow, buildSideSpacerCell()]
-    : dataHeaderRow;
 
   const body = [headerRow];
 
-  const buildSpanningDisplayRow = (text) => {
-    const row = [{
-      text,
-      colSpan: tableColumnCount,
-      font: "Roboto",
-      alignment: "left",
-      verticalAlignment: "middle",
-      fontSize: 8.5,
-      margin: [14, 1, 0, 1],
-    }];
-    for (let spanIndex = 1; spanIndex < tableColumnCount; spanIndex += 1) {
+  // A row whose first cell spans the whole table (room headings, notes, labor lines).
+  const buildSpanningRow = (cell) => {
+    const row = [{ ...cell, colSpan: columnCount }];
+    for (let spanIndex = 1; spanIndex < columnCount; spanIndex += 1) {
       row.push({});
     }
     return row;
   };
+
+  const stripMm = (value) => String(value ?? "").replace(/\s*mm$/i, "");
+  const formatSize = (item) =>
+    item.width === "—" || item.height === "—"
+      ? "—"
+      : `${stripMm(item.width)} × ${stripMm(item.height)}`;
 
   let previousRoom = "";
 
@@ -7877,75 +7953,64 @@ function buildContractPdfOrderTableBody(
       if (!noteText) {
         continue;
       }
-      const noteRow = buildSpanningDisplayRow(noteText);
-      body.push(noteRow);
+      body.push(
+        buildSpanningRow({
+          text: noteText,
+          font: "Roboto",
+          fontSize: 8.5,
+          color: mutedColor,
+        }),
+      );
       continue;
     }
 
     if (item.room && item.room !== previousRoom) {
-      if (printClean) {
-        const roomRow = [
-          buildSideSpacerCell(),
-          {
-            text: item.room,
-            colSpan: PRINT_CLEAN_DATA_COLUMN_COUNT,
-            font: "Roboto",
-            bold: true,
-            color: "#000000",
-            alignment: "left",
-            verticalAlignment: "middle",
-            fontSize: 10,
-            characterSpacing: 0.15,
-            margin: [6, 1, 0, 1],
-          },
-        ];
-        for (let roomIndex = 1; roomIndex < PRINT_CLEAN_DATA_COLUMN_COUNT; roomIndex += 1) {
-          roomRow.push({});
-        }
-        roomRow.push(buildSideSpacerCell());
-        body.push(roomRow);
-      } else {
-        const roomRow = [{
+      body.push(
+        buildSpanningRow({
           text: item.room,
-          colSpan: tableColumnCount,
-          font: "Roboto",
-          bold: true,
-          color: "#000000",
-          alignment: "left",
-          verticalAlignment: "middle",
-          fontSize: 10,
-          characterSpacing: 0.15,
-          margin: [6, 1, 0, 1],
-        }];
-        for (let roomIndex = 1; roomIndex < tableColumnCount; roomIndex += 1) {
-          roomRow.push({});
-        }
-        body.push(roomRow);
-      }
+          isRoomRow: true,
+          fontSize: 9,
+          characterSpacing: 0.9,
+          color: accentTextColor,
+        }),
+      );
     }
 
     previousRoom = item.room || previousRoom;
+
+    // The material code, when there is one, sits under the type in small gray text.
+    const materialCode =
+      item.materialCode && item.materialCode !== "—" ? item.materialCode : "";
+    const typeCell = materialCode
+      ? {
+          stack: [
+            { text: item.type, fontSize: 9.5 },
+            { text: materialCode, fontSize: 8, color: mutedColor, margin: [0, 1, 0, 0] },
+          ],
+        }
+      : { text: item.type, fontSize: 9.5 };
+
     const dataRow = [
-      { text: item.label || "—", alignment: "center", verticalAlignment: "middle", fontSize: 9 },
-      { text: item.type, alignment: "center", verticalAlignment: "middle", fontSize: 9 },
-      { text: item.materialCode, alignment: "center", verticalAlignment: "middle", fontSize: 9 },
-      { text: item.control, alignment: "center", verticalAlignment: "middle", fontSize: 9 },
-      { text: item.width, alignment: "center", verticalAlignment: "middle", fontSize: 9 },
-      { text: item.height, alignment: "center", verticalAlignment: "middle", fontSize: 9 },
-      { text: item.sqft, alignment: "center", verticalAlignment: "middle", fontSize: 9 },
+      { text: item.label || "—", fontSize: 9.5 },
+      typeCell,
+      { text: item.control, fontSize: 9.5 },
+      { text: formatSize(item), font: "Roboto", alignment: "right", fontSize: 9.5 },
+      { text: item.sqft, font: "Roboto", alignment: "right", fontSize: 9.5 },
     ];
     if (!printClean) {
       dataRow.push({
-        text: formatPdfAdditionalChargeDisplay(item.srp, item.isFree),
+        text: item.isFree
+          ? [
+              { text: formatPdfPesoAmount(item.srp) },
+              { text: " (FREE)", bold: true, color: accentTextColor },
+            ]
+          : formatPdfPesoAmount(item.srp),
         font: "Roboto",
-        alignment: "center",
-        verticalAlignment: "middle",
-        fontSize: 9,
+        alignment: "right",
+        fontSize: 9.5,
       });
     }
-    body.push(
-      printClean ? [buildSideSpacerCell(), ...dataRow, buildSideSpacerCell()] : dataRow,
-    );
+    body.push(dataRow);
 
     if (!printClean && shouldShowContractLineLaborBreakdown(item, printLabor, laborRate)) {
       const laborAmount = item.billedSqft * laborRate;
@@ -7953,7 +8018,16 @@ function buildContractPdfOrderTableBody(
         maximumFractionDigits: 0,
       });
       const installLabel = `LABOR (INSTALLATION & STEAM): ${billedSqftDisplay} SQFT × ${formatPdfPesoAmount(laborRate)} = ${formatPdfPesoAmount(laborAmount)}`;
-      body.push(buildSpanningDisplayRow(installLabel));
+      body.push(
+        buildSpanningRow({
+          text: installLabel,
+          font: "Roboto",
+          fontSize: 8.5,
+          color: mutedColor,
+          margin: [42, 0, 0, 0],
+          isDetailRow: true,
+        }),
+      );
     }
   }
 
@@ -8360,7 +8434,7 @@ function buildAcknowledgementReceiptPdfDefinition(
               },
             ],
             [
-              { text: "50% Downpayment", bold: true },
+              { text: `${contract.downPaymentPercent}% Downpayment`, bold: true },
               {
                 text: formatPdfPesoAmount(contract.downpayment),
                 font: "Roboto",
@@ -8369,7 +8443,7 @@ function buildAcknowledgementReceiptPdfDefinition(
             ],
             [
               {
-                text: "50% Final Payment",
+                text: `${contract.remainingPercent}% Final Payment`,
                 bold: true,
                 fillColor: accentFill,
               },
@@ -8388,14 +8462,14 @@ function buildAcknowledgementReceiptPdfDefinition(
       },
       buildDocumentHeading("Acknowledgement of Payments"),
       buildPaymentReceiptBlock({
-        title: "50% Downpayment",
+        title: `${contract.downPaymentPercent}% Downpayment`,
         amount: contract.downpayment,
-        descriptor: "50% Downpayment",
+        descriptor: `${contract.downPaymentPercent}% Downpayment`,
       }),
       buildPaymentReceiptBlock({
-        title: "50% Final Payment",
+        title: `${contract.remainingPercent}% Final Payment`,
         amount: contract.remainingBalance,
-        descriptor: "50% Final Payment",
+        descriptor: `${contract.remainingPercent}% Final Payment`,
       }),
     ],
   };
@@ -8454,6 +8528,9 @@ function getQuoteSelectColumns() {
   if (supportsQuoteDisclaimerColumns) {
     columns.push(...QUOTE_DISCLAIMER_COLUMNS);
   }
+  if (supportsDownPaymentColumn) {
+    columns.push(DOWN_PAYMENT_COLUMN);
+  }
 
   return columns.join(", ");
 }
@@ -8488,6 +8565,7 @@ async function ensureQuoteSchemaSupport() {
     supportsProjectProfessionalRoleColumn = false;
     supportsMeasurementNoteRowColumns = false;
     supportsQuoteDisclaimerColumns = false;
+    supportsDownPaymentColumn = false;
     quoteSchemaSupportChecked = false;
     return;
   }
@@ -8516,10 +8594,22 @@ async function ensureQuoteSchemaSupport() {
     .limit(1);
 
   supportsQuoteDisclaimerColumns = !disclaimerError;
+
+  const { error: downPaymentError } = await supabase
+    .from("quotes")
+    .select(DOWN_PAYMENT_COLUMN)
+    .limit(1);
+
+  supportsDownPaymentColumn = !downPaymentError;
   quoteSchemaSupportChecked = true;
+  syncDownPaymentControls();
 }
 
 function applyOptionalQuotePayloadFields(payload) {
+  if (supportsDownPaymentColumn) {
+    payload[DOWN_PAYMENT_COLUMN] = getDownPaymentPercent();
+  }
+
   if (supportsQuoteDisclaimerColumns) {
     payload.disclaimer_enabled = Boolean(state.quoteMeta.disclaimerEnabled);
     payload.disclaimer_text = String(state.quoteMeta.disclaimerText || "");

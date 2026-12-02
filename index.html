@@ -6,7 +6,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
-    <title>LUXESHADE Quote Builder v5.4.27</title>
+    <title>LUXESHADE Quote Builder v5.4.33</title>
     <link rel="icon" href="./assets/LogoOnly.jpg" type="image/jpeg" />
     <link rel="apple-touch-icon" href="./assets/LogoOnly.jpg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -15,7 +15,7 @@
       href="https://fonts.googleapis.com/css2?family=Tenor+Sans&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=5.4.27" />
+    <link rel="stylesheet" href="./styles.css?v=5.4.33" />
   </head>
   <body>
     <main class="app-shell">
@@ -25,7 +25,7 @@
             <div class="app-brand">
               <p class="eyebrow">JRAG</p>
               <h1 class="app-brand-title">LUXESHADE Quote Builder</h1>
-              <p class="app-brand-version">v5.4.27</p>
+              <p class="app-brand-version">v5.4.33</p>
             </div>
             <nav class="app-nav" aria-label="Main tools">
               <div class="top-app-menu-shell">
@@ -128,7 +128,7 @@
           </div>
           <div class="active-quote-bar-summary" aria-live="polite">
             <div class="active-quote-summary-item">
-              <span class="active-quote-summary-label">50% DP</span>
+              <span id="active-quote-dp-label" class="active-quote-summary-label">50% DP</span>
               <strong id="active-quote-dp-value" class="active-quote-summary-value">PHP 0.00</strong>
             </div>
             <div class="active-quote-summary-item">
@@ -283,6 +283,19 @@
                 <option value="monique">Monique</option>
                 <option value="jeremiah">Jeremiah</option>
               </select>
+            </div>
+            <div class="admin-form-row">
+              <label for="down-payment-policy-select">
+                <span>Down Payment Policy</span>
+              </label>
+              <select id="down-payment-policy-select">
+                <option value="50">50%</option>
+                <option value="60">60%</option>
+                <option value="70">70%</option>
+              </select>
+              <p id="down-payment-policy-hint" class="section-copy admin-pdf-hide-org-hint">
+                Down payment required for this quote. The balance is the remainder. Used in the summary, the quote bar, the contract PDF and the acknowledgement receipt. Saved with this quote.
+              </p>
             </div>
             <div class="admin-form-row admin-pdf-hide-org-row">
               <label class="admin-checkbox-row" for="pdf-hide-payment-checkbox">
@@ -807,12 +820,12 @@
           </article>
 
           <article class="summary-card">
-            <span>50% Downpayment</span>
+            <span id="downpayment-label">50% Downpayment</span>
             <strong id="downpayment-value">PHP 0.00</strong>
           </article>
 
           <article class="summary-card">
-            <span>50% Remaining Balance</span>
+            <span id="remaining-label">50% Remaining Balance</span>
             <strong id="remaining-value">PHP 0.00</strong>
           </article>
         </div>
@@ -923,6 +936,6 @@
 
     <script src="https://cdn.jsdelivr.net/npm/pdfmake/build/pdfmake.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/pdfmake/build/vfs_fonts.min.js"></script>
-    <script type="module" src="./app.js?v=5.4.27"></script>
+    <script type="module" src="./app.js?v=5.4.33"></script>
   </body>
 </html>
