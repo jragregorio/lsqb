@@ -7065,10 +7065,11 @@ function getContractPdfBranding(organization, assets, { hideOrganization = false
 
 const CONTRACT_TABLE_LINE_WIDTH = 0.75;
 // Order details columns: AREA, TYPE, CONTROL, W x H, SQFT, AMOUNT. TYPE stretches so
-// the table always spans the full content width (Letter page minus margins).
-const CONTRACT_ORDER_TABLE_WIDTHS = [48, "*", 62, 100, 40, 84];
+// the table always spans the full content width (Letter page minus margins). AREA is
+// wide enough for labels like "WINDOW 1 PANEL 1" to stay on one line.
+const CONTRACT_ORDER_TABLE_WIDTHS = [98, "*", 52, 68, 34, 82];
 // The clean print has no prices, so no AMOUNT column.
-const CONTRACT_ORDER_CLEAN_TABLE_WIDTHS = [48, "*", 70, 110, 50];
+const CONTRACT_ORDER_CLEAN_TABLE_WIDTHS = [98, "*", 60, 80, 44];
 // Totals box that sits beside the payment schedule on the first page.
 const CONTRACT_TOTALS_BOX_WIDTH = 236;
 
@@ -7904,10 +7905,12 @@ function buildContractPdfOrderTableBody(
 ) {
   const columnCount = printClean ? 5 : 6;
 
-  const buildHeaderCell = (text, alignment = "left") => ({
+  // Column labels and the values under them are centered; room headings, notes and
+  // labor lines (spanning rows) stay left-aligned.
+  const buildHeaderCell = (text) => ({
     text,
     fillColor: headerFill,
-    alignment,
+    alignment: "center",
     fontSize: 8,
     characterSpacing: 0.9,
   });
@@ -7916,11 +7919,11 @@ function buildContractPdfOrderTableBody(
     buildHeaderCell("AREA"),
     buildHeaderCell("TYPE"),
     buildHeaderCell("CONTROL"),
-    buildHeaderCell("W × H (MM)", "right"),
-    buildHeaderCell("SQFT", "right"),
+    buildHeaderCell("W × H (MM)"),
+    buildHeaderCell("SQFT"),
   ];
   if (!printClean) {
-    headerRow.push(buildHeaderCell("AMOUNT", "right"));
+    headerRow.push(buildHeaderCell("AMOUNT"));
   }
 
   const body = [headerRow];
@@ -7984,18 +7987,24 @@ function buildContractPdfOrderTableBody(
     const typeCell = materialCode
       ? {
           stack: [
-            { text: item.type, fontSize: 9.5 },
-            { text: materialCode, fontSize: 8, color: mutedColor, margin: [0, 1, 0, 0] },
+            { text: item.type, fontSize: 9.5, alignment: "center" },
+            {
+              text: materialCode,
+              fontSize: 8,
+              color: mutedColor,
+              alignment: "center",
+              margin: [0, 1, 0, 0],
+            },
           ],
         }
-      : { text: item.type, fontSize: 9.5 };
+      : { text: item.type, fontSize: 9.5, alignment: "center" };
 
     const dataRow = [
-      { text: item.label || "—", fontSize: 9.5 },
+      { text: item.label || "—", fontSize: 9.5, alignment: "center" },
       typeCell,
-      { text: item.control, fontSize: 9.5 },
-      { text: formatSize(item), font: "Roboto", alignment: "right", fontSize: 9.5 },
-      { text: item.sqft, font: "Roboto", alignment: "right", fontSize: 9.5 },
+      { text: item.control, fontSize: 9.5, alignment: "center" },
+      { text: formatSize(item), font: "Roboto", alignment: "center", fontSize: 9.5 },
+      { text: item.sqft, font: "Roboto", alignment: "center", fontSize: 9.5 },
     ];
     if (!printClean) {
       dataRow.push({
@@ -8006,7 +8015,7 @@ function buildContractPdfOrderTableBody(
             ]
           : formatPdfPesoAmount(item.srp),
         font: "Roboto",
-        alignment: "right",
+        alignment: "center",
         fontSize: 9.5,
       });
     }
