@@ -6726,10 +6726,8 @@ function buildContractPreviewData() {
     remainingPercent: 100 - downPaymentPercent,
     warranty: {
       ...getQuoteWarranty(),
-      // The motor warranty only applies when the quote has motorized items.
-      showMotor: state.measurementRows.some(
-        (row) => !row.isNote && isMotorizedMaterialRow(row),
-      ),
+      // The motor warranty only applies when a motorized item is printed on the contract.
+      showMotor: lineItems.some((item) => item.isMotorized),
     },
   };
 }
