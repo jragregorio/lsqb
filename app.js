@@ -5594,21 +5594,19 @@ function syncDownPaymentControls() {
   }
 }
 
-// "1 year" / "3 years"; short form for the Terms summary tile: "1 yr" / "3 yrs".
-function formatWarrantyYears(years, { short = false } = {}) {
-  if (short) {
-    return `${years} ${years === 1 ? "yr" : "yrs"}`;
-  }
+// "1 year" / "3 years".
+function formatWarrantyYears(years) {
   return `${years} ${years === 1 ? "year" : "years"}`;
 }
 
 // Value of the WARRANTY tile in the contract Terms summary strip.
 function buildWarrantyTileText(warranty) {
+  // Durations in caps, like the other tiles' key terms: "Motor 3 YEARS", "Mechanism LIFETIME".
   const mechanism = warranty.mechanismLifetime
-    ? "Mechanism lifetime"
-    : `Mechanism ${formatWarrantyYears(warranty.mechanismYears, { short: true })}`;
+    ? "Mechanism LIFETIME"
+    : `Mechanism ${formatWarrantyYears(warranty.mechanismYears).toUpperCase()}`;
   return warranty.showMotor
-    ? `Motor ${formatWarrantyYears(warranty.motorYears, { short: true })}\n${mechanism}`
+    ? `Motor ${formatWarrantyYears(warranty.motorYears).toUpperCase()}\n${mechanism}`
     : mechanism;
 }
 
@@ -7511,7 +7509,10 @@ function buildContractPdfDefinition(
   const warranty = contract.warranty || { ...WARRANTY_DEFAULTS, showMotor: false };
   const termsGlance = {
     table: {
-      widths: ["*", "*", "*", "*", "*"],
+      // A wider warranty tile keeps "Mechanism LIFETIME" / "Mechanism 10 YEARS" on one line.
+      // Every tile must stay within two lines, or the signature box moves to a new page:
+      // 96pt is the widest that still keeps CANCELLATION's "NON-REFUNDABLE" on one line.
+      widths: ["*", "*", "*", "*", 96],
       body: [[
         buildGlanceCell(
           "PAYMENT",
