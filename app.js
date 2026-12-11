@@ -193,11 +193,21 @@ let supportsProjectProfessionalRoleColumn = false;
 let supportsMeasurementNoteRowColumns = false;
 let supportsQuoteDisclaimerColumns = false;
 let supportsDownPaymentColumn = false;
+let supportsWarrantyColumns = false;
 let quoteSchemaSupportChecked = false;
 
 const QUOTE_DISCLAIMER_COLUMNS = ["disclaimer_enabled", "disclaimer_text"];
 const DOWN_PAYMENT_COLUMN = "down_payment_percent";
 const DOWN_PAYMENT_PERCENT_OPTIONS = [50, 60, 70];
+// Per-quote warranty printed in the contract Terms. Years are whole numbers 1-10.
+const WARRANTY_COLUMNS = [
+  "warranty_motor_years",
+  "warranty_mechanism_years",
+  "warranty_mechanism_lifetime",
+];
+const WARRANTY_DEFAULTS = { motorYears: 3, mechanismYears: 1, mechanismLifetime: true };
+const WARRANTY_MIN_YEARS = 1;
+const WARRANTY_MAX_YEARS = 10;
 
 const refs = {
   topAppMenuShell: document.querySelector(".top-app-menu-shell"),
@@ -1353,6 +1363,7 @@ function applySession(session) {
     supportsMeasurementNoteRowColumns = false;
     supportsQuoteDisclaimerColumns = false;
     supportsDownPaymentColumn = false;
+    supportsWarrantyColumns = false;
     quoteSchemaSupportChecked = false;
     clearQueuedAutosave();
     runtime.authBusy = false;
@@ -1471,6 +1482,9 @@ function getDefaultQuoteMeta() {
     disclaimerEnabled: false,
     disclaimerText: "",
     downPaymentPercent: 50,
+    warrantyMotorYears: WARRANTY_DEFAULTS.motorYears,
+    warrantyMechanismYears: WARRANTY_DEFAULTS.mechanismYears,
+    warrantyMechanismLifetime: WARRANTY_DEFAULTS.mechanismLifetime,
     deliveryAmount: "",
     deliveryIsFree: false,
     installationAmount: "",
@@ -2145,6 +2159,9 @@ async function handleSaveQuote(options = {}) {
         ? savedQuote
         : { [DOWN_PAYMENT_COLUMN]: state.quoteMeta.downPaymentPercent },
     ),
+    ...mapQuoteWarrantyFromRow(
+      supportsWarrantyColumns ? savedQuote : buildQuoteWarrantyPayload(),
+    ),
     ...mapQuoteChargesMetaFromRow(savedQuote),
     createdAt: savedQuote.created_at || "",
     updatedAt: savedQuote.updated_at || "",
@@ -2267,6 +2284,7 @@ async function loadQuoteById(quoteId) {
     notes: quoteResult.data.notes || "",
     ...mapQuoteDisclaimerFromRow(quoteResult.data),
     ...mapQuoteDownPaymentFromRow(quoteResult.data),
+    ...mapQuoteWarrantyFromRow(quoteResult.data),
     ...mapQuoteChargesMetaFromRow(quoteResult.data),
     createdAt: quoteResult.data.created_at || "",
     updatedAt: quoteResult.data.updated_at || "",
@@ -5478,6 +5496,61 @@ function mapQuoteDownPaymentFromRow(row) {
   return { downPaymentPercent: normalizeDownPaymentPercent(row?.[DOWN_PAYMENT_COLUMN]) };
 }
 
+// Whole years from 1 to 10; anything else (blank, 0, decimals, text) falls back.
+function normalizeWarrantyYears(value, fallback) {
+  const text = String(value ?? "").trim();
+  if (!/^\d+$/.test(text)) {
+    return fallback;
+  }
+  const years = Number(text);
+  return years >= WARRANTY_MIN_YEARS && years <= WARRANTY_MAX_YEARS ? years : fallback;
+}
+
+function getQuoteWarranty() {
+  return {
+    motorYears: normalizeWarrantyYears(
+      state.quoteMeta.warrantyMotorYears,
+      WARRANTY_DEFAULTS.motorYears,
+    ),
+    mechanismYears: normalizeWarrantyYears(
+      state.quoteMeta.warrantyMechanismYears,
+      WARRANTY_DEFAULTS.mechanismYears,
+    ),
+    mechanismLifetime:
+      typeof state.quoteMeta.warrantyMechanismLifetime === "boolean"
+        ? state.quoteMeta.warrantyMechanismLifetime
+        : WARRANTY_DEFAULTS.mechanismLifetime,
+  };
+}
+
+// Quote row columns for the current warranty (also the fallback shape when the
+// database has no warranty columns yet).
+function buildQuoteWarrantyPayload() {
+  const warranty = getQuoteWarranty();
+  return {
+    warranty_motor_years: warranty.motorYears,
+    warranty_mechanism_years: warranty.mechanismYears,
+    warranty_mechanism_lifetime: warranty.mechanismLifetime,
+  };
+}
+
+function mapQuoteWarrantyFromRow(row) {
+  return {
+    warrantyMotorYears: normalizeWarrantyYears(
+      row?.warranty_motor_years,
+      WARRANTY_DEFAULTS.motorYears,
+    ),
+    warrantyMechanismYears: normalizeWarrantyYears(
+      row?.warranty_mechanism_years,
+      WARRANTY_DEFAULTS.mechanismYears,
+    ),
+    warrantyMechanismLifetime:
+      typeof row?.warranty_mechanism_lifetime === "boolean"
+        ? row.warranty_mechanism_lifetime
+        : WARRANTY_DEFAULTS.mechanismLifetime,
+  };
+}
+
 // Admin Tools dropdown. The hint warns when the database cannot store the policy yet.
 function syncDownPaymentControls() {
   const select = refs.downPaymentPolicySelect;
@@ -6082,6 +6155,7 @@ function buildCurrentQuoteFingerprint() {
     disclaimerEnabled: Boolean(state.quoteMeta.disclaimerEnabled),
     disclaimerText: String(state.quoteMeta.disclaimerText || "").trim(),
     downPaymentPercent: getDownPaymentPercent(),
+    warranty: getQuoteWarranty(),
     discountType: state.discountType,
     discountValue: state.discountValue,
     selectedMaterials: state.selectedMaterials.map((row) => ({
@@ -8560,6 +8634,9 @@ function getQuoteSelectColumns() {
   if (supportsDownPaymentColumn) {
     columns.push(DOWN_PAYMENT_COLUMN);
   }
+  if (supportsWarrantyColumns) {
+    columns.push(...WARRANTY_COLUMNS);
+  }
 
   return columns.join(", ");
 }
@@ -8595,6 +8672,7 @@ async function ensureQuoteSchemaSupport() {
     supportsMeasurementNoteRowColumns = false;
     supportsQuoteDisclaimerColumns = false;
     supportsDownPaymentColumn = false;
+    supportsWarrantyColumns = false;
     quoteSchemaSupportChecked = false;
     return;
   }
@@ -8630,6 +8708,13 @@ async function ensureQuoteSchemaSupport() {
     .limit(1);
 
   supportsDownPaymentColumn = !downPaymentError;
+
+  const { error: warrantyError } = await supabase
+    .from("quotes")
+    .select(WARRANTY_COLUMNS.join(", "))
+    .limit(1);
+
+  supportsWarrantyColumns = !warrantyError;
   quoteSchemaSupportChecked = true;
   syncDownPaymentControls();
 }
@@ -8637,6 +8722,10 @@ async function ensureQuoteSchemaSupport() {
 function applyOptionalQuotePayloadFields(payload) {
   if (supportsDownPaymentColumn) {
     payload[DOWN_PAYMENT_COLUMN] = getDownPaymentPercent();
+  }
+
+  if (supportsWarrantyColumns) {
+    Object.assign(payload, buildQuoteWarrantyPayload());
   }
 
   if (supportsQuoteDisclaimerColumns) {
