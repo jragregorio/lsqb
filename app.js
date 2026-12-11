@@ -237,6 +237,10 @@ const refs = {
   remainingLabel: document.querySelector("#remaining-label"),
   downPaymentPolicySelect: document.querySelector("#down-payment-policy-select"),
   downPaymentPolicyHint: document.querySelector("#down-payment-policy-hint"),
+  warrantyMotorYears: document.querySelector("#warranty-motor-years"),
+  warrantyMechanismYears: document.querySelector("#warranty-mechanism-years"),
+  warrantyMechanismLifetime: document.querySelector("#warranty-mechanism-lifetime"),
+  warrantyHint: document.querySelector("#warranty-hint"),
   activeQuoteDiscountLabel: document.querySelector("#active-quote-discount-label"),
   activeQuoteDiscountValue: document.querySelector("#active-quote-discount-value"),
   activeQuoteFinalTotal: document.querySelector("#active-quote-final-total"),
@@ -523,6 +527,28 @@ async function bootstrap() {
     state.quoteMeta.downPaymentPercent = normalizeDownPaymentPercent(event.target.value);
     persistDraftChange();
     renderSummary();
+  });
+  // Warranty years: invalid entries snap back to the last valid value.
+  refs.warrantyMotorYears?.addEventListener("change", (event) => {
+    state.quoteMeta.warrantyMotorYears = normalizeWarrantyYears(
+      event.target.value,
+      getQuoteWarranty().motorYears,
+    );
+    persistDraftChange();
+    syncWarrantyControls();
+  });
+  refs.warrantyMechanismYears?.addEventListener("change", (event) => {
+    state.quoteMeta.warrantyMechanismYears = normalizeWarrantyYears(
+      event.target.value,
+      getQuoteWarranty().mechanismYears,
+    );
+    persistDraftChange();
+    syncWarrantyControls();
+  });
+  refs.warrantyMechanismLifetime?.addEventListener("change", (event) => {
+    state.quoteMeta.warrantyMechanismLifetime = Boolean(event.target.checked);
+    persistDraftChange();
+    syncWarrantyControls();
   });
   refs.pdfDisclaimerCheckbox?.addEventListener("change", (event) => {
     state.quoteMeta.disclaimerEnabled = Boolean(event.target.checked);
@@ -2627,6 +2653,7 @@ function renderQuoteWorkspace() {
   syncClientDetailsFold();
   syncDisclaimerControls();
   syncDownPaymentControls();
+  syncWarrantyControls();
 
   if (refs.deliveryAmount) {
     refs.deliveryAmount.value = formatThousandsInputValue(state.quoteMeta.deliveryAmount);
@@ -5564,6 +5591,28 @@ function syncDownPaymentControls() {
     refs.downPaymentPolicyHint.textContent = notStorable
       ? "Not saved with quotes yet: run the down payment SQL migration in Supabase. Until then this resets to 50% when a quote is reopened."
       : "Down payment required for this quote. The balance is the remainder. Used in the summary, the quote bar, the contract PDF and the acknowledgement receipt. Saved with this quote.";
+  }
+}
+
+// Admin Tools warranty fields. The mechanism years field keeps its value but is
+// disabled while Lifetime is on. The hint warns when the database cannot store it yet.
+function syncWarrantyControls() {
+  if (!refs.warrantyMotorYears || !refs.warrantyMechanismYears || !refs.warrantyMechanismLifetime) {
+    return;
+  }
+  const warranty = getQuoteWarranty();
+  refs.warrantyMotorYears.value = String(warranty.motorYears);
+  refs.warrantyMechanismYears.value = String(warranty.mechanismYears);
+  refs.warrantyMechanismLifetime.checked = warranty.mechanismLifetime;
+  refs.warrantyMotorYears.disabled = runtime.quoteBusy;
+  refs.warrantyMechanismYears.disabled = runtime.quoteBusy || warranty.mechanismLifetime;
+  refs.warrantyMechanismLifetime.disabled = runtime.quoteBusy;
+  if (refs.warrantyHint) {
+    const notStorable =
+      Boolean(runtime.session) && quoteSchemaSupportChecked && !supportsWarrantyColumns;
+    refs.warrantyHint.textContent = notStorable
+      ? "Not saved with quotes yet: run the warranty SQL migration in Supabase. Until then this resets to the defaults when a quote is reopened."
+      : "Printed in the contract's Terms (tile and Section 5). Motor is left out when the quote has no motorized items. Saved with this quote.";
   }
 }
 
@@ -8717,6 +8766,7 @@ async function ensureQuoteSchemaSupport() {
   supportsWarrantyColumns = !warrantyError;
   quoteSchemaSupportChecked = true;
   syncDownPaymentControls();
+  syncWarrantyControls();
 }
 
 function applyOptionalQuotePayloadFields(payload) {

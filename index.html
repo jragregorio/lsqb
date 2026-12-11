@@ -6,7 +6,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
-    <title>LUXESHADE Quote Builder v5.4.35</title>
+    <title>LUXESHADE Quote Builder v5.4.36</title>
     <link rel="icon" href="./assets/LogoOnly.jpg" type="image/jpeg" />
     <link rel="apple-touch-icon" href="./assets/LogoOnly.jpg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -15,7 +15,7 @@
       href="https://fonts.googleapis.com/css2?family=Tenor+Sans&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=5.4.35" />
+    <link rel="stylesheet" href="./styles.css?v=5.4.36" />
   </head>
   <body>
     <main class="app-shell">
@@ -25,7 +25,7 @@
             <div class="app-brand">
               <p class="eyebrow">JRAG</p>
               <h1 class="app-brand-title">LUXESHADE Quote Builder</h1>
-              <p class="app-brand-version">v5.4.35</p>
+              <p class="app-brand-version">v5.4.36</p>
             </div>
             <nav class="app-nav" aria-label="Main tools">
               <div class="top-app-menu-shell">
@@ -295,6 +295,26 @@
               </select>
               <p id="down-payment-policy-hint" class="section-copy admin-pdf-hide-org-hint">
                 Down payment required for this quote. The balance is the remainder. Used in the summary, the quote bar, the contract PDF and the acknowledgement receipt. Saved with this quote.
+              </p>
+            </div>
+            <div class="admin-form-row admin-warranty-row">
+              <span class="admin-warranty-title">Warranty</span>
+              <div class="admin-warranty-grid">
+                <label for="warranty-motor-years">
+                  <span>Motor (years)</span>
+                  <input id="warranty-motor-years" type="number" min="1" max="10" step="1" inputmode="numeric" />
+                </label>
+                <label for="warranty-mechanism-years">
+                  <span>Mechanism (years)</span>
+                  <input id="warranty-mechanism-years" type="number" min="1" max="10" step="1" inputmode="numeric" />
+                </label>
+              </div>
+              <label class="admin-checkbox-row" for="warranty-mechanism-lifetime">
+                <input id="warranty-mechanism-lifetime" type="checkbox" />
+                <span>Lifetime mechanism warranty</span>
+              </label>
+              <p id="warranty-hint" class="section-copy admin-pdf-hide-org-hint">
+                Printed in the contract's Terms (tile and Section 5). Motor is left out when the quote has no motorized items. Saved with this quote.
               </p>
             </div>
             <div class="admin-form-row admin-pdf-hide-org-row">
@@ -940,6 +960,6 @@
 
     <script src="https://cdn.jsdelivr.net/npm/pdfmake/build/pdfmake.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/pdfmake/build/vfs_fonts.min.js"></script>
-    <script type="module" src="./app.js?v=5.4.35"></script>
+    <script type="module" src="./app.js?v=5.4.36"></script>
   </body>
 </html>
