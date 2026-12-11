@@ -5594,6 +5594,24 @@ function syncDownPaymentControls() {
   }
 }
 
+// "1 year" / "3 years"; short form for the Terms summary tile: "1 yr" / "3 yrs".
+function formatWarrantyYears(years, { short = false } = {}) {
+  if (short) {
+    return `${years} ${years === 1 ? "yr" : "yrs"}`;
+  }
+  return `${years} ${years === 1 ? "year" : "years"}`;
+}
+
+// Value of the WARRANTY tile in the contract Terms summary strip.
+function buildWarrantyTileText(warranty) {
+  const mechanism = warranty.mechanismLifetime
+    ? "Mechanism lifetime"
+    : `Mechanism ${formatWarrantyYears(warranty.mechanismYears, { short: true })}`;
+  return warranty.showMotor
+    ? `Motor ${formatWarrantyYears(warranty.motorYears, { short: true })}\n${mechanism}`
+    : mechanism;
+}
+
 // Admin Tools warranty fields. The mechanism years field keeps its value but is
 // disabled while Lifetime is on. The hint warns when the database cannot store it yet.
 function syncWarrantyControls() {
@@ -6706,6 +6724,13 @@ function buildContractPreviewData() {
     remainingBalance: remaining,
     downPaymentPercent,
     remainingPercent: 100 - downPaymentPercent,
+    warranty: {
+      ...getQuoteWarranty(),
+      // The motor warranty only applies when the quote has motorized items.
+      showMotor: state.measurementRows.some(
+        (row) => !row.isNote && isMotorizedMaterialRow(row),
+      ),
+    },
   };
 }
 
@@ -7391,7 +7416,9 @@ function buildContractPdfDefinition(
   };
 
   // ---- Terms & acceptance page (one page: summary strip, two columns, signatures) ----
-  const termsBodySize = 8.8;
+  // 8.4pt with 1.25 line height leaves room for Section 5 (Warranty) while keeping the
+  // signature box on the same page for every payment option.
+  const termsBodySize = 8.4;
   const representativeLabel = hideOrganization
     ? "Company representative"
     : `${normalizedOrganization === "nds" ? "NDS Trading" : normalizedOrganization === "kk" ? "Kurtina Kultura" : "LUXESHADE"} representative`;
@@ -7399,7 +7426,7 @@ function buildContractPdfDefinition(
   const termsText = (runs, extra = {}) => ({
     text: runs,
     fontSize: termsBodySize,
-    lineHeight: 1.3,
+    lineHeight: 1.25,
     margin: [0, 0, 0, 4],
     ...extra,
   });
@@ -7480,12 +7507,13 @@ function buildContractPdfDefinition(
   const buildGlanceCell = (label, value) => ({
     stack: [
       { text: label, fontSize: 7.5, characterSpacing: 0.7, color: accentTextColor },
-      { text: value, fontSize: 9, margin: [0, 2, 0, 0] },
+      { text: value, fontSize: 8, margin: [0, 2, 0, 0] },
     ],
   });
+  const warranty = contract.warranty || { ...WARRANTY_DEFAULTS, showMotor: false };
   const termsGlance = {
     table: {
-      widths: ["*", "*", "*", "*"],
+      widths: ["*", "*", "*", "*", "*"],
       body: [[
         buildGlanceCell(
           "PAYMENT",
@@ -7494,12 +7522,13 @@ function buildContractPdfDefinition(
         buildGlanceCell("LEAD TIME", "12–14 working days"),
         buildGlanceCell("ON-SITE WORK", "1–7 working days"),
         buildGlanceCell("CANCELLATION", "Down payment\nNON-REFUNDABLE"),
+        buildGlanceCell("WARRANTY", buildWarrantyTileText(warranty)),
       ]],
     },
     layout: {
       hLineWidth: () => 0,
-      // White rules between the four tiles read as gaps.
-      vLineWidth: (lineIndex) => (lineIndex === 0 || lineIndex === 4 ? 0 : 6),
+      // White rules between the five tiles read as gaps.
+      vLineWidth: (lineIndex) => (lineIndex === 0 || lineIndex === 5 ? 0 : 6),
       vLineColor: () => "#ffffff",
       fillColor: () => softFill,
       paddingLeft: () => 9,
@@ -7597,6 +7626,28 @@ function buildContractPdfDefinition(
             ],
             { topMargin: 8 },
           ),
+          termsSection(
+            "5",
+            "Warranty",
+            [
+              termsText([
+                ...(warranty.showMotor
+                  ? [termsTitle("Motor"), `: ${formatWarrantyYears(warranty.motorYears)}. `]
+                  : []),
+                termsTitle("Mechanism"),
+                `: ${
+                  warranty.mechanismLifetime
+                    ? "Lifetime"
+                    : formatWarrantyYears(warranty.mechanismYears)
+                } (tracks, roller tubes, chains and brackets).`,
+              ]),
+              termsEntry(
+                "Conditions",
+                "Covers manufacturing defects from the installation date, once the contract is fully paid. Excludes fabric fading or shrinkage, water damage, misuse, power surges, and work by others.",
+              ),
+            ],
+            { topMargin: 8 },
+          ),
         ],
       },
     ],
@@ -7606,7 +7657,7 @@ function buildContractPdfDefinition(
   const buildSignatureLine = (label) => ({
     width: "*",
     stack: [
-      { text: "", margin: [0, 0, 0, 20] },
+      { text: "", margin: [0, 0, 0, 12] },
       {
         canvas: [{
           type: "line",
@@ -7631,7 +7682,7 @@ function buildContractPdfDefinition(
           {
             text: "By signing below, the client accepts this quotation and the terms above.",
             fontSize: 9.5,
-            margin: [0, 0, 0, 14],
+            margin: [0, 0, 0, 6],
           },
           {
             columns: [
