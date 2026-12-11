@@ -241,6 +241,7 @@ const refs = {
   authStatus: document.querySelector("#auth-status"),
   authUserEmail: document.querySelector("#auth-user-email"),
   signInBtn: document.querySelector("#sign-in-btn"),
+  googleSignInBtn: document.querySelector("#google-sign-in-btn"),
   signOutBtn: document.querySelector("#sign-out-btn"),
   syncSupabaseBtn: document.querySelector("#sync-supabase-btn"),
   csvInput: document.querySelector("#csv-input"),
@@ -353,6 +354,8 @@ const GOVERNMENT_DOC_URLS = {
 const runtime = {
   session: null,
   authBusy: false,
+  // The OAuth provider whose sign-in is in progress ("google" or "github").
+  authProvider: "",
   sourceBusy: false,
   quoteBusy: false,
   quoteListBusy: false,
@@ -598,7 +601,8 @@ async function bootstrap() {
     persistDraftChange();
     renderSummary();
   });
-  refs.signInBtn.addEventListener("click", handleSignIn);
+  refs.signInBtn.addEventListener("click", () => handleSignIn("github"));
+  refs.googleSignInBtn.addEventListener("click", () => handleSignIn("google"));
   refs.signOutBtn.addEventListener("click", handleSignOut);
   refs.syncSupabaseBtn.addEventListener("click", () =>
     loadMaterialsFromSupabase({ showAlertOnFailure: true }),
@@ -1547,25 +1551,35 @@ function persistDraftChange() {
   renderSaveReminderButtons();
 }
 
-async function handleSignIn() {
+const AUTH_PROVIDER_LABELS = {
+  google: "Google",
+  github: "GitHub",
+};
+
+async function handleSignIn(provider = "github") {
+  const providerLabel = AUTH_PROVIDER_LABELS[provider] || provider;
   runtime.authBusy = true;
+  runtime.authProvider = provider;
   renderAuth();
-  setAuthStatus("Redirecting to GitHub sign-in...");
+  setAuthStatus(`Redirecting to ${providerLabel} sign-in...`);
 
   const redirectTo = window.location.href.split("#")[0];
   const { error } = await supabase.auth.signInWithOAuth({
-    provider: "github",
+    provider,
     options: {
       redirectTo,
+      // Google: let the user pick which Google account to use.
+      ...(provider === "google" ? { queryParams: { prompt: "select_account" } } : {}),
     },
   });
 
   runtime.authBusy = false;
+  runtime.authProvider = "";
   renderAuth();
 
   if (error) {
     console.error(error);
-    setAuthStatus(error.message || "GitHub sign in failed.", true);
+    setAuthStatus(error.message || `${providerLabel} sign in failed.`, true);
   }
 }
 
@@ -2549,10 +2563,16 @@ function renderAuth() {
   refs.authUserEmail.textContent = runtime.session?.user?.email || "-";
 
   refs.signInBtn.disabled = runtime.authBusy;
+  refs.googleSignInBtn.disabled = runtime.authBusy;
   refs.signOutBtn.disabled = runtime.authBusy;
-  refs.signInBtn.textContent = runtime.authBusy
-    ? "Redirecting..."
-    : "Continue with GitHub";
+  refs.signInBtn.textContent =
+    runtime.authBusy && runtime.authProvider === "github"
+      ? "Redirecting..."
+      : "Continue with GitHub";
+  refs.googleSignInBtn.textContent =
+    runtime.authBusy && runtime.authProvider === "google"
+      ? "Redirecting..."
+      : "Continue with Google";
 }
 
 function renderSourceStatus() {

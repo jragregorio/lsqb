@@ -1339,11 +1339,17 @@ code {
   gap: 0.9rem;
 }
 
+/* The sign-in card lives in the narrow Admin Tools drawer, so the copy and the
+   button stack instead of sharing a row. */
 .auth-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.8rem;
-  align-items: end;
+}
+
+.auth-grid .primary-button,
+.auth-grid .secondary-button {
+  width: 100%;
 }
 
 .auth-card,
