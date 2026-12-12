@@ -7688,23 +7688,23 @@ function buildContractPdfDefinition(
             "5",
             "Warranty",
             [
-              termsText([
-                ...(warranty.showMotor
-                  ? [
-                      termsTitle("Motor"),
-                      `: ${formatWarrantyYears(warranty.motorYears, warranty.motorYearsTo)} (${WARRANTY_MOTOR_NOTE.toLowerCase()}). `,
-                    ]
-                  : []),
-                termsTitle("Mechanism"),
-                `: ${
+              // One line each: "Motor: 3–5 years (depends on Brand)" and
+              // "Mechanism: Lifetime (tracks, roller tubes, chains & brackets)".
+              ...(warranty.showMotor
+                ? [
+                    termsEntry(
+                      "Motor",
+                      `${formatWarrantyYears(warranty.motorYears, warranty.motorYearsTo)} (depends on Brand)`,
+                    ),
+                  ]
+                : []),
+              termsEntry(
+                "Mechanism",
+                `${
                   warranty.mechanismLifetime
                     ? "Lifetime"
                     : formatWarrantyYears(warranty.mechanismYears)
-                } (tracks, roller tubes, chains and brackets).`,
-              ]),
-              termsEntry(
-                "Conditions",
-                "Covers manufacturing defects from the installation date, once the contract is fully paid. Excludes fabric fading or shrinkage, water damage, misuse, power surges, and work by others.",
+                } (tracks, roller tubes, chains & brackets)`,
               ),
             ],
             { topMargin: 8 },
