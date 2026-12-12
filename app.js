@@ -200,12 +200,20 @@ const QUOTE_DISCLAIMER_COLUMNS = ["disclaimer_enabled", "disclaimer_text"];
 const DOWN_PAYMENT_COLUMN = "down_payment_percent";
 const DOWN_PAYMENT_PERCENT_OPTIONS = [50, 60, 70];
 // Per-quote warranty printed in the contract Terms. Years are whole numbers 1-10.
+// The motor can be a range ("3-5"): warranty_motor_years is the low end and
+// warranty_motor_years_to the high end (null for a single number).
 const WARRANTY_COLUMNS = [
   "warranty_motor_years",
+  "warranty_motor_years_to",
   "warranty_mechanism_years",
   "warranty_mechanism_lifetime",
 ];
-const WARRANTY_DEFAULTS = { motorYears: 3, mechanismYears: 1, mechanismLifetime: true };
+const WARRANTY_DEFAULTS = {
+  motorYears: 3,
+  motorYearsTo: null,
+  mechanismYears: 1,
+  mechanismLifetime: true,
+};
 const WARRANTY_MIN_YEARS = 1;
 const WARRANTY_MAX_YEARS = 10;
 
@@ -529,11 +537,13 @@ async function bootstrap() {
     renderSummary();
   });
   // Warranty years: invalid entries snap back to the last valid value.
+  // Motor accepts one number or a range ("3-5"); an invalid entry keeps the previous value.
   refs.warrantyMotorYears?.addEventListener("change", (event) => {
-    state.quoteMeta.warrantyMotorYears = normalizeWarrantyYears(
-      event.target.value,
-      getQuoteWarranty().motorYears,
-    );
+    const range = parseWarrantyYearRange(event.target.value);
+    if (range) {
+      state.quoteMeta.warrantyMotorYears = range.from;
+      state.quoteMeta.warrantyMotorYearsTo = range.to;
+    }
     persistDraftChange();
     syncWarrantyControls();
   });
@@ -1509,6 +1519,7 @@ function getDefaultQuoteMeta() {
     disclaimerText: "",
     downPaymentPercent: 50,
     warrantyMotorYears: WARRANTY_DEFAULTS.motorYears,
+    warrantyMotorYearsTo: WARRANTY_DEFAULTS.motorYearsTo,
     warrantyMechanismYears: WARRANTY_DEFAULTS.mechanismYears,
     warrantyMechanismLifetime: WARRANTY_DEFAULTS.mechanismLifetime,
     deliveryAmount: "",
@@ -5533,12 +5544,37 @@ function normalizeWarrantyYears(value, fallback) {
   return years >= WARRANTY_MIN_YEARS && years <= WARRANTY_MAX_YEARS ? years : fallback;
 }
 
+// "3", "3-5", "3–5" or "3 to 5" -> { from, to } (to is null for a single number).
+// Returns null when either number is outside 1-10 or the range runs backwards.
+function parseWarrantyYearRange(value) {
+  const match = String(value ?? "")
+    .trim()
+    .match(/^(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?$/i);
+  if (!match) {
+    return null;
+  }
+  const from = normalizeWarrantyYears(match[1], null);
+  const to = match[2] === undefined ? from : normalizeWarrantyYears(match[2], null);
+  if (from === null || to === null || to < from) {
+    return null;
+  }
+  return { from, to: to > from ? to : null };
+}
+
+// Upper end of the motor range, kept only when it is above the low end.
+function normalizeWarrantyYearsTo(value, from) {
+  const to = normalizeWarrantyYears(value, null);
+  return to !== null && to > from ? to : null;
+}
+
 function getQuoteWarranty() {
+  const motorYears = normalizeWarrantyYears(
+    state.quoteMeta.warrantyMotorYears,
+    WARRANTY_DEFAULTS.motorYears,
+  );
   return {
-    motorYears: normalizeWarrantyYears(
-      state.quoteMeta.warrantyMotorYears,
-      WARRANTY_DEFAULTS.motorYears,
-    ),
+    motorYears,
+    motorYearsTo: normalizeWarrantyYearsTo(state.quoteMeta.warrantyMotorYearsTo, motorYears),
     mechanismYears: normalizeWarrantyYears(
       state.quoteMeta.warrantyMechanismYears,
       WARRANTY_DEFAULTS.mechanismYears,
@@ -5556,17 +5592,20 @@ function buildQuoteWarrantyPayload() {
   const warranty = getQuoteWarranty();
   return {
     warranty_motor_years: warranty.motorYears,
+    warranty_motor_years_to: warranty.motorYearsTo,
     warranty_mechanism_years: warranty.mechanismYears,
     warranty_mechanism_lifetime: warranty.mechanismLifetime,
   };
 }
 
 function mapQuoteWarrantyFromRow(row) {
+  const motorYears = normalizeWarrantyYears(
+    row?.warranty_motor_years,
+    WARRANTY_DEFAULTS.motorYears,
+  );
   return {
-    warrantyMotorYears: normalizeWarrantyYears(
-      row?.warranty_motor_years,
-      WARRANTY_DEFAULTS.motorYears,
-    ),
+    warrantyMotorYears: motorYears,
+    warrantyMotorYearsTo: normalizeWarrantyYearsTo(row?.warranty_motor_years_to, motorYears),
     warrantyMechanismYears: normalizeWarrantyYears(
       row?.warranty_mechanism_years,
       WARRANTY_DEFAULTS.mechanismYears,
@@ -5594,19 +5633,30 @@ function syncDownPaymentControls() {
   }
 }
 
-// "1 year" / "3 years".
-function formatWarrantyYears(years) {
+// "1 year" / "3 years" / "3–5 years" (en dash for a range).
+function formatWarrantyYears(years, yearsTo = null) {
+  if (yearsTo) {
+    return `${years}–${yearsTo} years`;
+  }
   return `${years} ${years === 1 ? "year" : "years"}`;
 }
 
-// Value of the WARRANTY tile in the contract Terms summary strip.
+// Motor field text in Admin Tools: "3" or "3-5".
+function formatWarrantyYearsInput(years, yearsTo = null) {
+  return yearsTo ? `${years}-${yearsTo}` : String(years);
+}
+
+const WARRANTY_MOTOR_NOTE = "Depends on brand";
+
+// Value lines of the WARRANTY tile in the contract Terms summary strip.
+// Durations in caps, like the other tiles' key terms: "Motor 3 YEARS*", "Mechanism LIFETIME".
+// The motor line carries an asterisk for the small "*Depends on brand" note under the tile.
 function buildWarrantyTileText(warranty) {
-  // Durations in caps, like the other tiles' key terms: "Motor 3 YEARS", "Mechanism LIFETIME".
   const mechanism = warranty.mechanismLifetime
     ? "Mechanism LIFETIME"
     : `Mechanism ${formatWarrantyYears(warranty.mechanismYears).toUpperCase()}`;
   return warranty.showMotor
-    ? `Motor ${formatWarrantyYears(warranty.motorYears).toUpperCase()}\n${mechanism}`
+    ? `Motor ${formatWarrantyYears(warranty.motorYears, warranty.motorYearsTo).toUpperCase()}*\n${mechanism}`
     : mechanism;
 }
 
@@ -5617,7 +5667,10 @@ function syncWarrantyControls() {
     return;
   }
   const warranty = getQuoteWarranty();
-  refs.warrantyMotorYears.value = String(warranty.motorYears);
+  refs.warrantyMotorYears.value = formatWarrantyYearsInput(
+    warranty.motorYears,
+    warranty.motorYearsTo,
+  );
   refs.warrantyMechanismYears.value = String(warranty.mechanismYears);
   refs.warrantyMechanismLifetime.checked = warranty.mechanismLifetime;
   refs.warrantyMotorYears.disabled = runtime.quoteBusy;
@@ -5628,7 +5681,7 @@ function syncWarrantyControls() {
       Boolean(runtime.session) && quoteSchemaSupportChecked && !supportsWarrantyColumns;
     refs.warrantyHint.textContent = notStorable
       ? "Not saved with quotes yet: run the warranty SQL migration in Supabase. Until then this resets to the defaults when a quote is reopened."
-      : "Printed in the contract's Terms (tile and Section 5). Motor is left out when the quote has no motorized items. Saved with this quote.";
+      : "Motor takes one number or a range, like 3-5. Printed in the contract's Terms (tile and Section 5) with \"depends on brand\". Motor is left out when the quote has no motorized items. Saved with this quote.";
   }
 }
 
@@ -7500,10 +7553,12 @@ function buildContractPdfDefinition(
     margin: [0, 0, 0, 10],
   };
 
-  const buildGlanceCell = (label, value) => ({
+  // note: optional fine print under the value (smaller, muted), like "*Depends on brand".
+  const buildGlanceCell = (label, value, note = "") => ({
     stack: [
       { text: label, fontSize: 7.5, characterSpacing: 0.7, color: accentTextColor },
       { text: value, fontSize: 8, margin: [0, 2, 0, 0] },
+      ...(note ? [{ text: note, fontSize: 6, color: mutedColor, margin: [0, 1, 0, 0] }] : []),
     ],
   });
   const warranty = contract.warranty || { ...WARRANTY_DEFAULTS, showMotor: false };
@@ -7521,7 +7576,11 @@ function buildContractPdfDefinition(
         buildGlanceCell("LEAD TIME", "12–14 working days"),
         buildGlanceCell("ON-SITE WORK", "1–7 working days"),
         buildGlanceCell("CANCELLATION", "Down payment\nNON-REFUNDABLE"),
-        buildGlanceCell("WARRANTY", buildWarrantyTileText(warranty)),
+        buildGlanceCell(
+          "WARRANTY",
+          buildWarrantyTileText(warranty),
+          warranty.showMotor ? `*${WARRANTY_MOTOR_NOTE}` : "",
+        ),
       ]],
     },
     layout: {
@@ -7631,7 +7690,10 @@ function buildContractPdfDefinition(
             [
               termsText([
                 ...(warranty.showMotor
-                  ? [termsTitle("Motor"), `: ${formatWarrantyYears(warranty.motorYears)}. `]
+                  ? [
+                      termsTitle("Motor"),
+                      `: ${formatWarrantyYears(warranty.motorYears, warranty.motorYearsTo)} (${WARRANTY_MOTOR_NOTE.toLowerCase()}). `,
+                    ]
                   : []),
                 termsTitle("Mechanism"),
                 `: ${

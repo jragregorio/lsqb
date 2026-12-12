@@ -856,12 +856,13 @@ code {
   gap: 0.3rem;
 }
 
-.admin-warranty-grid input[type="number"]:disabled {
+.admin-warranty-grid input:disabled {
   opacity: 0.55;
 }
 
 .admin-form-row select,
-.admin-form-row input[type="number"] {
+.admin-form-row input[type="number"],
+.admin-warranty-grid input[type="text"] {
   min-height: 2.9rem;
   padding: 0.7rem 0.8rem;
   border: 1px solid color-mix(in srgb, var(--panel-border) 72%, var(--line-strong) 28%);
