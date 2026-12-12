@@ -845,32 +845,37 @@ code {
 }
 
 /* Warranty: motor and mechanism years side by side, lifetime toggle underneath. */
-.admin-warranty-grid {
+.admin-warranty-grid,
+.admin-pair-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.6rem;
 }
 
-.admin-warranty-grid label {
+.admin-warranty-grid label,
+.admin-pair-grid label {
   display: grid;
   gap: 0.3rem;
 }
 
 /* Fill the column: a text input's default width (about 20 characters) would
    otherwise spill over the neighbouring field. */
-.admin-warranty-grid input {
+.admin-warranty-grid input,
+.admin-pair-grid input {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
 }
 
-.admin-warranty-grid input:disabled {
+.admin-warranty-grid input:disabled,
+.admin-pair-grid input:disabled {
   opacity: 0.55;
 }
 
 .admin-form-row select,
 .admin-form-row input[type="number"],
-.admin-warranty-grid input[type="text"] {
+.admin-warranty-grid input[type="text"],
+.admin-pair-grid input[type="text"] {
   min-height: 2.9rem;
   padding: 0.7rem 0.8rem;
   border: 1px solid color-mix(in srgb, var(--panel-border) 72%, var(--line-strong) 28%);

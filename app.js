@@ -194,6 +194,7 @@ let supportsMeasurementNoteRowColumns = false;
 let supportsQuoteDisclaimerColumns = false;
 let supportsDownPaymentColumn = false;
 let supportsWarrantyColumns = false;
+let supportsScheduleColumns = false;
 let quoteSchemaSupportChecked = false;
 
 const QUOTE_DISCLAIMER_COLUMNS = ["disclaimer_enabled", "disclaimer_text"];
@@ -214,6 +215,13 @@ const WARRANTY_DEFAULTS = {
   mechanismYears: 1,
   mechanismLifetime: true,
 };
+// Per-quote schedule printed in the contract Terms (tiles and Section 2), in working days.
+// Each is one number or a range ("12-14"): *_days is the low end and *_days_to the
+// high end (null for a single number).
+const SCHEDULE_COLUMNS = ["lead_time_days", "lead_time_days_to", "onsite_days", "onsite_days_to"];
+const SCHEDULE_DEFAULTS = { leadTimeDays: 12, leadTimeDaysTo: 14, onSiteDays: 1, onSiteDaysTo: 7 };
+const SCHEDULE_MIN_DAYS = 1;
+const SCHEDULE_MAX_DAYS = 180;
 const WARRANTY_MIN_YEARS = 1;
 const WARRANTY_MAX_YEARS = 10;
 
@@ -249,6 +257,9 @@ const refs = {
   warrantyMechanismYears: document.querySelector("#warranty-mechanism-years"),
   warrantyMechanismLifetime: document.querySelector("#warranty-mechanism-lifetime"),
   warrantyHint: document.querySelector("#warranty-hint"),
+  leadTimeDays: document.querySelector("#lead-time-days"),
+  onSiteDays: document.querySelector("#onsite-days"),
+  scheduleHint: document.querySelector("#schedule-hint"),
   activeQuoteDiscountLabel: document.querySelector("#active-quote-discount-label"),
   activeQuoteDiscountValue: document.querySelector("#active-quote-discount-value"),
   activeQuoteFinalTotal: document.querySelector("#active-quote-final-total"),
@@ -535,6 +546,26 @@ async function bootstrap() {
     renderSummary();
   });
   // Warranty years: invalid entries snap back to the last valid value.
+  // Lead time and on-site work: one number or a range ("12-14"); an invalid entry keeps
+  // the previous value.
+  refs.leadTimeDays?.addEventListener("change", (event) => {
+    const range = parseScheduleDayRange(event.target.value);
+    if (range) {
+      state.quoteMeta.leadTimeDays = range.from;
+      state.quoteMeta.leadTimeDaysTo = range.to;
+    }
+    persistDraftChange();
+    syncScheduleControls();
+  });
+  refs.onSiteDays?.addEventListener("change", (event) => {
+    const range = parseScheduleDayRange(event.target.value);
+    if (range) {
+      state.quoteMeta.onSiteDays = range.from;
+      state.quoteMeta.onSiteDaysTo = range.to;
+    }
+    persistDraftChange();
+    syncScheduleControls();
+  });
   // Motor accepts one number or a range ("3-5"); an invalid entry keeps the previous value.
   refs.warrantyMotorYears?.addEventListener("change", (event) => {
     const range = parseWarrantyYearRange(event.target.value);
@@ -1388,6 +1419,7 @@ function applySession(session) {
     supportsQuoteDisclaimerColumns = false;
     supportsDownPaymentColumn = false;
     supportsWarrantyColumns = false;
+    supportsScheduleColumns = false;
     quoteSchemaSupportChecked = false;
     clearQueuedAutosave();
     runtime.authBusy = false;
@@ -1508,6 +1540,10 @@ function getDefaultQuoteMeta() {
     downPaymentPercent: 50,
     warrantyMotorYears: WARRANTY_DEFAULTS.motorYears,
     warrantyMotorYearsTo: WARRANTY_DEFAULTS.motorYearsTo,
+    leadTimeDays: SCHEDULE_DEFAULTS.leadTimeDays,
+    leadTimeDaysTo: SCHEDULE_DEFAULTS.leadTimeDaysTo,
+    onSiteDays: SCHEDULE_DEFAULTS.onSiteDays,
+    onSiteDaysTo: SCHEDULE_DEFAULTS.onSiteDaysTo,
     warrantyMechanismYears: WARRANTY_DEFAULTS.mechanismYears,
     warrantyMechanismLifetime: WARRANTY_DEFAULTS.mechanismLifetime,
     deliveryAmount: "",
@@ -2185,6 +2221,9 @@ async function handleSaveQuote(options = {}) {
     ...mapQuoteWarrantyFromRow(
       supportsWarrantyColumns ? savedQuote : buildQuoteWarrantyPayload(),
     ),
+    ...mapQuoteScheduleFromRow(
+      supportsScheduleColumns ? savedQuote : buildQuoteSchedulePayload(),
+    ),
     ...mapQuoteChargesMetaFromRow(savedQuote),
     createdAt: savedQuote.created_at || "",
     updatedAt: savedQuote.updated_at || "",
@@ -2308,6 +2347,7 @@ async function loadQuoteById(quoteId) {
     ...mapQuoteDisclaimerFromRow(quoteResult.data),
     ...mapQuoteDownPaymentFromRow(quoteResult.data),
     ...mapQuoteWarrantyFromRow(quoteResult.data),
+    ...mapQuoteScheduleFromRow(quoteResult.data),
     ...mapQuoteChargesMetaFromRow(quoteResult.data),
     createdAt: quoteResult.data.created_at || "",
     updatedAt: quoteResult.data.updated_at || "",
@@ -2651,6 +2691,7 @@ function renderQuoteWorkspace() {
   syncDisclaimerControls();
   syncDownPaymentControls();
   syncWarrantyControls();
+  syncScheduleControls();
 
   if (refs.deliveryAmount) {
     refs.deliveryAmount.value = formatThousandsInputValue(state.quoteMeta.deliveryAmount);
@@ -5610,6 +5651,136 @@ function syncDownPaymentControls() {
   }
 }
 
+// Whole working days from 1 to 180; anything else falls back.
+function normalizeScheduleDays(value, fallback) {
+  const text = String(value ?? "").trim();
+  if (!/^\d+$/.test(text)) {
+    return fallback;
+  }
+  const days = Number(text);
+  return days >= SCHEDULE_MIN_DAYS && days <= SCHEDULE_MAX_DAYS ? days : fallback;
+}
+
+// "20", "12-14", "12–14" or "12 to 14" -> { from, to } (to is null for a single number).
+// Returns null when either number is outside 1-180 or the range runs backwards.
+function parseScheduleDayRange(value) {
+  const match = String(value ?? "")
+    .trim()
+    .match(/^(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?$/i);
+  if (!match) {
+    return null;
+  }
+  const from = normalizeScheduleDays(match[1], null);
+  const to = match[2] === undefined ? from : normalizeScheduleDays(match[2], null);
+  if (from === null || to === null || to < from) {
+    return null;
+  }
+  return { from, to: to > from ? to : null };
+}
+
+// One range from stored values. An absent upper end (undefined: older drafts, or rows
+// from before the migration) means the default range; null means a single number.
+function resolveScheduleRange(from, to, defaultFrom, defaultTo) {
+  if (from === undefined || from === null) {
+    return { from: defaultFrom, to: defaultTo };
+  }
+  const low = normalizeScheduleDays(from, null);
+  if (low === null) {
+    return { from: defaultFrom, to: defaultTo };
+  }
+  const high = to === undefined ? null : normalizeScheduleDays(to, null);
+  return { from: low, to: high !== null && high > low ? high : null };
+}
+
+function getQuoteSchedule() {
+  return {
+    leadTime: resolveScheduleRange(
+      state.quoteMeta.leadTimeDays,
+      state.quoteMeta.leadTimeDaysTo,
+      SCHEDULE_DEFAULTS.leadTimeDays,
+      SCHEDULE_DEFAULTS.leadTimeDaysTo,
+    ),
+    onSite: resolveScheduleRange(
+      state.quoteMeta.onSiteDays,
+      state.quoteMeta.onSiteDaysTo,
+      SCHEDULE_DEFAULTS.onSiteDays,
+      SCHEDULE_DEFAULTS.onSiteDaysTo,
+    ),
+  };
+}
+
+// Quote row columns for the current schedule (also the fallback shape when the
+// database has no schedule columns yet).
+function buildQuoteSchedulePayload() {
+  const { leadTime, onSite } = getQuoteSchedule();
+  return {
+    lead_time_days: leadTime.from,
+    lead_time_days_to: leadTime.to,
+    onsite_days: onSite.from,
+    onsite_days_to: onSite.to,
+  };
+}
+
+function mapQuoteScheduleFromRow(row) {
+  const leadTime = resolveScheduleRange(
+    row?.lead_time_days,
+    row?.lead_time_days_to,
+    SCHEDULE_DEFAULTS.leadTimeDays,
+    SCHEDULE_DEFAULTS.leadTimeDaysTo,
+  );
+  const onSite = resolveScheduleRange(
+    row?.onsite_days,
+    row?.onsite_days_to,
+    SCHEDULE_DEFAULTS.onSiteDays,
+    SCHEDULE_DEFAULTS.onSiteDaysTo,
+  );
+  return {
+    leadTimeDays: leadTime.from,
+    leadTimeDaysTo: leadTime.to,
+    onSiteDays: onSite.from,
+    onSiteDaysTo: onSite.to,
+  };
+}
+
+// "12–14 working days" / "20 working days" / "1 working day" (tiles).
+function formatScheduleDays({ from, to }) {
+  if (to) {
+    return `${from}–${to} working days`;
+  }
+  return `${from} working ${from === 1 ? "day" : "days"}`;
+}
+
+// "12 to 14 working days" / "20 working days" (Section 2 sentences).
+function formatScheduleDaysInWords({ from, to }) {
+  if (to) {
+    return `${from} to ${to} working days`;
+  }
+  return `${from} working ${from === 1 ? "day" : "days"}`;
+}
+
+function isDefaultOnSiteSchedule({ from, to }) {
+  return from === SCHEDULE_DEFAULTS.onSiteDays && to === SCHEDULE_DEFAULTS.onSiteDaysTo;
+}
+
+// Admin Tools lead time and on-site fields: "12-14" or "20".
+function syncScheduleControls() {
+  if (!refs.leadTimeDays || !refs.onSiteDays) {
+    return;
+  }
+  const { leadTime, onSite } = getQuoteSchedule();
+  refs.leadTimeDays.value = leadTime.to ? `${leadTime.from}-${leadTime.to}` : String(leadTime.from);
+  refs.onSiteDays.value = onSite.to ? `${onSite.from}-${onSite.to}` : String(onSite.from);
+  refs.leadTimeDays.disabled = runtime.quoteBusy;
+  refs.onSiteDays.disabled = runtime.quoteBusy;
+  if (refs.scheduleHint) {
+    const notStorable =
+      Boolean(runtime.session) && quoteSchemaSupportChecked && !supportsScheduleColumns;
+    refs.scheduleHint.textContent = notStorable
+      ? "Not saved with quotes yet: run the schedule SQL migration in Supabase. Until then this resets to 12-14 and 1-7 when a quote is reopened."
+      : "Working days. One number or a range, like 12-14. Printed in the contract's Terms (tiles and Section 2). Saved with this quote.";
+  }
+}
+
 // "1 year" / "3 years" / "3–5 years" (en dash for a range).
 function formatWarrantyYears(years, yearsTo = null) {
   if (yearsTo) {
@@ -6251,6 +6422,7 @@ function buildCurrentQuoteFingerprint() {
     disclaimerText: String(state.quoteMeta.disclaimerText || "").trim(),
     downPaymentPercent: getDownPaymentPercent(),
     warranty: getQuoteWarranty(),
+    schedule: getQuoteSchedule(),
     discountType: state.discountType,
     discountValue: state.discountValue,
     selectedMaterials: state.selectedMaterials.map((row) => ({
@@ -6711,6 +6883,7 @@ function buildContractPreviewData() {
     remainingBalance: remaining,
     downPaymentPercent,
     remainingPercent: 100 - downPaymentPercent,
+    schedule: getQuoteSchedule(),
     warranty: {
       ...getQuoteWarranty(),
       // The motor warranty only applies when a motorized item is printed on the contract.
@@ -7488,6 +7661,10 @@ function buildContractPdfDefinition(
     ],
   });
   const warranty = contract.warranty || { ...WARRANTY_DEFAULTS, showMotor: false };
+  const schedule = contract.schedule || {
+    leadTime: { from: SCHEDULE_DEFAULTS.leadTimeDays, to: SCHEDULE_DEFAULTS.leadTimeDaysTo },
+    onSite: { from: SCHEDULE_DEFAULTS.onSiteDays, to: SCHEDULE_DEFAULTS.onSiteDaysTo },
+  };
   const termsGlance = {
     table: {
       // A wider warranty tile keeps "Mechanism LIFETIME" / "Mechanism 10 YEARS" on one line.
@@ -7499,8 +7676,8 @@ function buildContractPdfDefinition(
           "PAYMENT",
           `${contract.downPaymentPercent}% down · ${contract.remainingPercent}% on install`,
         ),
-        buildGlanceCell("LEAD TIME", "12–14 working days"),
-        buildGlanceCell("ON-SITE WORK", "1–7 working days"),
+        buildGlanceCell("LEAD TIME", formatScheduleDays(schedule.leadTime)),
+        buildGlanceCell("ON-SITE WORK", formatScheduleDays(schedule.onSite)),
         buildGlanceCell("CANCELLATION", "Down payment\nNON-REFUNDABLE"),
         buildGlanceCell(
           "WARRANTY",
@@ -7563,11 +7740,17 @@ function buildContractPdfDefinition(
             [
               termsEntry(
                 "Fabrication and Delivery",
-                "Typically 12 to 14 working days, if fabric is available, from the date of down payment or from the clearing date for check payments. This lead time covers the production and preparation of materials.",
+                `Typically ${formatScheduleDaysInWords(schedule.leadTime)}, if fabric is available, from the date of down payment or from the clearing date for check payments. This lead time covers the production and preparation of materials.`,
               ),
               termsEntry(
                 "Approximate Completion Time On-Site",
-                "Generally 1 to 3 working days for small projects and 3 to 7 working days for big projects, depending on scope. Actual time may vary due to building administration requirements, power scheduling, access limitations, or unforeseen events.",
+                // The default 1-7 keeps the small/big project wording; a custom range is
+                // stated for this project.
+                `${
+                  isDefaultOnSiteSchedule(schedule.onSite)
+                    ? "Generally 1 to 3 working days for small projects and 3 to 7 working days for big projects, depending on scope."
+                    : `Approximately ${formatScheduleDaysInWords(schedule.onSite)} for this project, depending on scope.`
+                } Actual time may vary due to building administration requirements, power scheduling, access limitations, or unforeseen events.`,
               ),
               termsEntry(
                 "Cooperation with Building or Project Management",
@@ -8677,6 +8860,9 @@ function getQuoteSelectColumns() {
   if (supportsWarrantyColumns) {
     columns.push(...WARRANTY_COLUMNS);
   }
+  if (supportsScheduleColumns) {
+    columns.push(...SCHEDULE_COLUMNS);
+  }
 
   return columns.join(", ");
 }
@@ -8713,6 +8899,7 @@ async function ensureQuoteSchemaSupport() {
     supportsQuoteDisclaimerColumns = false;
     supportsDownPaymentColumn = false;
     supportsWarrantyColumns = false;
+    supportsScheduleColumns = false;
     quoteSchemaSupportChecked = false;
     return;
   }
@@ -8755,9 +8942,17 @@ async function ensureQuoteSchemaSupport() {
     .limit(1);
 
   supportsWarrantyColumns = !warrantyError;
+
+  const { error: scheduleError } = await supabase
+    .from("quotes")
+    .select(SCHEDULE_COLUMNS.join(", "))
+    .limit(1);
+
+  supportsScheduleColumns = !scheduleError;
   quoteSchemaSupportChecked = true;
   syncDownPaymentControls();
   syncWarrantyControls();
+  syncScheduleControls();
 }
 
 function applyOptionalQuotePayloadFields(payload) {
@@ -8767,6 +8962,10 @@ function applyOptionalQuotePayloadFields(payload) {
 
   if (supportsWarrantyColumns) {
     Object.assign(payload, buildQuoteWarrantyPayload());
+  }
+
+  if (supportsScheduleColumns) {
+    Object.assign(payload, buildQuoteSchedulePayload());
   }
 
   if (supportsQuoteDisclaimerColumns) {
