@@ -245,144 +245,140 @@
           <section class="panel admin-panel">
             <div class="panel-heading">
               <div>
-                <h2>PDF Branding</h2>
+                <h2>Contract PDF</h2>
                 <p class="section-copy">
-                  Changes the app color theme and contract PDF output (logo, watermark, and colors).
+                  Controls what the contract PDF shows. Settings marked “Saved with this quote” travel with the quote; the rest reset when the app reloads.
                 </p>
               </div>
             </div>
 
-            <div class="admin-form-row">
-              <label for="pdf-org-select">
-                <span>Select Organization</span>
-              </label>
-              <select id="pdf-org-select">
-                <option value="luxe">LUXESHADE</option>
-                <option value="nds">NDS Trading</option>
-                <option value="kk">Kurtina Kultura</option>
-              </select>
-              <p id="pdf-brand-theme-hint" class="section-copy admin-brand-theme-hint" aria-live="polite"></p>
-            </div>
-            <div class="admin-form-row admin-pdf-hide-org-row">
-              <label class="admin-checkbox-row" for="pdf-hide-org-checkbox">
-                <input id="pdf-hide-org-checkbox" type="checkbox" />
-                <span>Remove organization from PDF</span>
-              </label>
-              <p class="section-copy admin-pdf-hide-org-hint">
-                Omits the logo, watermark, organization name, client information, and the Order Details heading. The measurements table remains.
-              </p>
-            </div>
-            <div class="admin-form-row">
-              <label for="pdf-payment-options-select">
-                <span>Payment Options</span>
-              </label>
-              <select id="pdf-payment-options-select">
-                <option value="luxe">Luxe Shade</option>
-                <option value="monique-elena">Monique + Elena</option>
-                <option value="jan-monique">Jan + Monique</option>
-                <option value="monique">Monique</option>
-                <option value="jeremiah">Jeremiah</option>
-              </select>
-            </div>
-            <div class="admin-form-row">
-              <label for="down-payment-policy-select">
-                <span>Down Payment Policy</span>
-              </label>
-              <select id="down-payment-policy-select">
-                <option value="50">50%</option>
-                <option value="60">60%</option>
-                <option value="70">70%</option>
-              </select>
-              <p id="down-payment-policy-hint" class="section-copy admin-pdf-hide-org-hint">
-                Down payment required for this quote. The balance is the remainder. Used in the summary, the quote bar, the contract PDF and the acknowledgement receipt. Saved with this quote.
-              </p>
-            </div>
-            <div class="admin-form-row admin-warranty-row">
-              <span class="admin-warranty-title">Warranty</span>
-              <div class="admin-warranty-grid">
-                <label for="warranty-motor-years">
-                  <span>Motor (years)</span>
-                  <input id="warranty-motor-years" type="text" inputmode="text" autocomplete="off" placeholder="3 or 3-5" />
+            <div class="admin-subsection">
+              <h3 class="admin-subsection-title">Branding</h3>
+              <div class="admin-form-row">
+                <label for="pdf-org-select">
+                  <span>Select Organization</span>
                 </label>
-                <label for="warranty-mechanism-years">
-                  <span>Mechanism (years)</span>
-                  <input id="warranty-mechanism-years" type="number" min="1" max="10" step="1" inputmode="numeric" />
-                </label>
+                <select id="pdf-org-select">
+                  <option value="luxe">LUXESHADE</option>
+                  <option value="nds">NDS Trading</option>
+                  <option value="kk">Kurtina Kultura</option>
+                </select>
+                <p id="pdf-brand-theme-hint" class="section-copy admin-brand-theme-hint" aria-live="polite"></p>
               </div>
-              <label class="admin-checkbox-row" for="warranty-mechanism-lifetime">
-                <input id="warranty-mechanism-lifetime" type="checkbox" />
-                <span>Lifetime mechanism warranty</span>
-              </label>
-              <p id="warranty-hint" class="section-copy admin-pdf-hide-org-hint">
-                Printed in the contract's Terms (tile and Section 5). Motor is left out when the quote has no motorized items. Saved with this quote.
-              </p>
-            </div>
-            <div class="admin-form-row admin-pdf-hide-org-row">
-              <label class="admin-checkbox-row" for="pdf-hide-payment-checkbox">
-                <input id="pdf-hide-payment-checkbox" type="checkbox" />
-                <span>Remove payment options from PDF</span>
-              </label>
-              <p class="section-copy admin-pdf-hide-org-hint">
-                Omits item 3, Payment Options (bank accounts and check/cash notes), from Section 1 of the contract terms.
-              </p>
-            </div>
-            <div class="admin-form-row admin-pdf-hide-org-row admin-disclaimer-row">
-              <label class="admin-checkbox-row" for="pdf-disclaimer-checkbox">
-                <input id="pdf-disclaimer-checkbox" type="checkbox" />
-                <span>Add disclaimer to PDF</span>
-              </label>
-              <p class="section-copy admin-pdf-hide-org-hint">
-                Prints this text after the quote totals on the contract PDF. Saved with this quote.
-              </p>
-              <div id="pdf-disclaimer-editor" class="admin-disclaimer-editor" hidden>
-                <div class="admin-disclaimer-toolbar" role="toolbar" aria-label="Disclaimer formatting">
-                  <button type="button" class="admin-format-btn" data-format="bold" aria-label="Bold" title="Bold"><strong>B</strong></button>
-                  <button type="button" class="admin-format-btn" data-format="italic" aria-label="Italic" title="Italic"><em>I</em></button>
-                  <button type="button" class="admin-format-btn" data-format="underline" aria-label="Underline" title="Underline"><span class="admin-format-underline">U</span></button>
-                  <button type="button" class="admin-format-btn" data-format="bullet" aria-label="Bullet list" title="Bullet list">&bull; List</button>
-                </div>
-                <textarea
-                  id="pdf-disclaimer-text"
-                  class="admin-disclaimer-text"
-                  data-keep-case
-                  rows="5"
-                  placeholder="e.g. Prices are valid for 30 days from the quote date. Final measurements are confirmed on site."
-                ></textarea>
-                <p class="admin-disclaimer-help">
-                  Select text and tap a button. **bold**, *italic*, __underline__; start a line with "- " for a bullet.
+              <div class="admin-form-row admin-pdf-hide-org-row">
+                <label class="admin-checkbox-row" for="pdf-hide-org-checkbox">
+                  <input id="pdf-hide-org-checkbox" type="checkbox" />
+                  <span>Remove organization from PDF</span>
+                </label>
+                <p class="section-copy admin-pdf-hide-org-hint">
+                  Omits the logo, watermark, organization name, client information, and the Order Details heading. The measurements table remains.
                 </p>
-                <div class="admin-disclaimer-preview-wrap">
-                  <span class="admin-disclaimer-preview-label">PDF preview</span>
-                  <div id="pdf-disclaimer-preview" class="admin-disclaimer-preview"></div>
+              </div>
+            </div>
+            <div class="admin-subsection">
+              <h3 class="admin-subsection-title">Payment</h3>
+              <div class="admin-form-row">
+                <label for="pdf-payment-options-select">
+                  <span>Payment Options</span>
+                </label>
+                <select id="pdf-payment-options-select">
+                  <option value="luxe">Luxe Shade</option>
+                  <option value="monique-elena">Monique + Elena</option>
+                  <option value="jan-monique">Jan + Monique</option>
+                  <option value="monique">Monique</option>
+                  <option value="jeremiah">Jeremiah</option>
+                </select>
+              </div>
+              <div class="admin-form-row">
+                <label for="down-payment-policy-select">
+                  <span>Down Payment Policy</span>
+                </label>
+                <select id="down-payment-policy-select">
+                  <option value="50">50%</option>
+                  <option value="60">60%</option>
+                  <option value="70">70%</option>
+                </select>
+                <p id="down-payment-policy-hint" class="section-copy admin-pdf-hide-org-hint">
+                  Down payment required for this quote. The balance is the remainder. Used in the summary, the quote bar, the contract PDF and the acknowledgement receipt. Saved with this quote.
+                </p>
+              </div>
+              <div class="admin-form-row admin-pdf-hide-org-row">
+                <label class="admin-checkbox-row" for="pdf-hide-payment-checkbox">
+                  <input id="pdf-hide-payment-checkbox" type="checkbox" />
+                  <span>Remove payment options from PDF</span>
+                </label>
+                <p class="section-copy admin-pdf-hide-org-hint">
+                  Omits item 3, Payment Options (bank accounts and check/cash notes), from Section 1 of the contract terms.
+                </p>
+              </div>
+            </div>
+            <div class="admin-subsection">
+              <h3 class="admin-subsection-title">Warranty</h3>
+              <div class="admin-form-row admin-warranty-row">
+                <div class="admin-warranty-grid">
+                  <label for="warranty-motor-years">
+                    <span>Motor (years)</span>
+                    <input id="warranty-motor-years" type="text" inputmode="text" autocomplete="off" placeholder="3 or 3-5" />
+                  </label>
+                  <label for="warranty-mechanism-years">
+                    <span>Mechanism (years)</span>
+                    <input id="warranty-mechanism-years" type="number" min="1" max="10" step="1" inputmode="numeric" />
+                  </label>
+                </div>
+                <label class="admin-checkbox-row" for="warranty-mechanism-lifetime">
+                  <input id="warranty-mechanism-lifetime" type="checkbox" />
+                  <span>Lifetime mechanism warranty</span>
+                </label>
+                <p id="warranty-hint" class="section-copy admin-pdf-hide-org-hint">
+                  Printed in the contract's Terms (tile and Section 5). Motor is left out when the quote has no motorized items. Saved with this quote.
+                </p>
+              </div>
+            </div>
+            <div class="admin-subsection">
+              <h3 class="admin-subsection-title">Disclaimer</h3>
+              <div class="admin-form-row admin-pdf-hide-org-row admin-disclaimer-row">
+                <label class="admin-checkbox-row" for="pdf-disclaimer-checkbox">
+                  <input id="pdf-disclaimer-checkbox" type="checkbox" />
+                  <span>Add disclaimer to PDF</span>
+                </label>
+                <p class="section-copy admin-pdf-hide-org-hint">
+                  Prints this text after the quote totals on the contract PDF. Saved with this quote.
+                </p>
+                <div id="pdf-disclaimer-editor" class="admin-disclaimer-editor" hidden>
+                  <div class="admin-disclaimer-toolbar" role="toolbar" aria-label="Disclaimer formatting">
+                    <button type="button" class="admin-format-btn" data-format="bold" aria-label="Bold" title="Bold"><strong>B</strong></button>
+                    <button type="button" class="admin-format-btn" data-format="italic" aria-label="Italic" title="Italic"><em>I</em></button>
+                    <button type="button" class="admin-format-btn" data-format="underline" aria-label="Underline" title="Underline"><span class="admin-format-underline">U</span></button>
+                    <button type="button" class="admin-format-btn" data-format="bullet" aria-label="Bullet list" title="Bullet list">&bull; List</button>
+                  </div>
+                  <textarea
+                    id="pdf-disclaimer-text"
+                    class="admin-disclaimer-text"
+                    data-keep-case
+                    rows="5"
+                    placeholder="e.g. Prices are valid for 30 days from the quote date. Final measurements are confirmed on site."
+                  ></textarea>
+                  <p class="admin-disclaimer-help">
+                    Select text and tap a button. **bold**, *italic*, __underline__; start a line with "- " for a bullet.
+                  </p>
+                  <div class="admin-disclaimer-preview-wrap">
+                    <span class="admin-disclaimer-preview-label">PDF preview</span>
+                    <div id="pdf-disclaimer-preview" class="admin-disclaimer-preview"></div>
+                  </div>
                 </div>
               </div>
             </div>
-            <div class="admin-form-row">
-              <label for="pdf-labor-rate-input">
-                <span>Labor Rate (Installation & Steam) (₱/sqft)</span>
-              </label>
-              <input
-                id="pdf-labor-rate-input"
-                type="number"
-                min="0"
-                step="any"
-                inputmode="decimal"
-                placeholder="50"
-              />
-              <p class="section-copy">
-                Used only by Print with Labor. Does not change quote totals.
-              </p>
-            </div>
-            <div class="admin-pdf-actions">
-              <button id="print-clean-btn" class="secondary-button" type="button">
-                Print Clean
-              </button>
-              <button id="print-blank-btn" class="secondary-button" type="button">
-                Print Blank
-              </button>
-              <button id="print-labor-btn" class="secondary-button" type="button">
-                Print with Labor
-              </button>
+            <div class="admin-subsection">
+              <h3 class="admin-subsection-title">Print</h3>
+              <p class="section-copy">Print Clean leaves out prices and the Terms page. Print Blank leaves out the order details.</p>
+              <div class="admin-pdf-actions">
+                <button id="print-clean-btn" class="secondary-button" type="button">
+                  Print Clean
+                </button>
+                <button id="print-blank-btn" class="secondary-button" type="button">
+                  Print Blank
+                </button>
+              </div>
             </div>
           </section>
 

@@ -4506,3 +4506,31 @@ input[type="checkbox"]:checked,
 .admin-disclaimer-preview em {
   font-family: Roboto, Arial, sans-serif;
 }
+
+/* Admin Tools: labeled groups inside the Contract PDF panel (Branding, Payment, ...). */
+.admin-subsection {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 1.1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid color-mix(in srgb, var(--panel-border) 70%, #ffffff 30%);
+}
+
+.admin-panel .panel-heading + .admin-subsection {
+  margin-top: 0.4rem;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.admin-subsection-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.admin-subsection .admin-pdf-actions {
+  margin-top: 0.35rem;
+}

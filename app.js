@@ -280,8 +280,6 @@ const refs = {
   pdfBrandThemeHint: document.querySelector("#pdf-brand-theme-hint"),
   printCleanBtn: document.querySelector("#print-clean-btn"),
   printBlankBtn: document.querySelector("#print-blank-btn"),
-  pdfLaborRateInput: document.querySelector("#pdf-labor-rate-input"),
-  printLaborBtn: document.querySelector("#print-labor-btn"),
   dtiCertificateBtn: document.querySelector("#dti-certificate-btn"),
   dtiOfficialReceiptBtn: document.querySelector("#dti-official-receipt-btn"),
   deliveryAmount: document.querySelector("#delivery-amount"),
@@ -580,21 +578,11 @@ async function bootstrap() {
       applyDisclaimerFormat(button.dataset.format);
     });
   });
-  if (refs.pdfLaborRateInput) {
-    refs.pdfLaborRateInput.value = state.laborRate || "";
-    refs.pdfLaborRateInput.addEventListener("input", (event) => {
-      state.laborRate = normalizeInputNumber(event.target.value);
-      saveState();
-    });
-  }
   refs.printCleanBtn?.addEventListener("click", () => {
     void handlePrintClean();
   });
   refs.printBlankBtn?.addEventListener("click", () => {
     void handlePrintBlank();
-  });
-  refs.printLaborBtn?.addEventListener("click", () => {
-    void handlePrintLabor();
   });
   refs.dtiCertificateBtn?.addEventListener("click", () => {
     openGovernmentDoc(GOVERNMENT_DOC_URLS.dtiCertificate);
@@ -1551,7 +1539,6 @@ function loadState() {
       pdfHideOrganization: false,
       pdfPaymentOptions: "luxe",
       pdfHidePaymentOptions: false,
-      laborRate: typeof parsed.laborRate === "string" ? parsed.laborRate : "",
       quoteMeta: getDefaultQuoteMeta(),
       selectedMaterials: [],
       measurementRows: [],
@@ -1572,7 +1559,6 @@ function getDefaultState() {
     pdfHideOrganization: false,
     pdfPaymentOptions: "luxe",
     pdfHidePaymentOptions: false,
-    laborRate: "",
     quoteMeta: getDefaultQuoteMeta(),
     selectedMaterials: [],
     measurementRows: [],
@@ -2734,15 +2720,6 @@ function renderQuoteWorkspace() {
       runtime.quoteBusy || runtime.exportPdfBusy || !isQuoteWorkspaceActive();
     refs.printBlankBtn.textContent =
       runtime.exportPdfBusy ? "Preparing PDF..." : "Print Blank";
-  }
-  if (refs.printLaborBtn) {
-    refs.printLaborBtn.disabled =
-      runtime.quoteBusy || runtime.exportPdfBusy || !isQuoteWorkspaceActive();
-    refs.printLaborBtn.textContent =
-      runtime.exportPdfBusy ? "Preparing PDF..." : "Print with Labor";
-  }
-  if (refs.pdfLaborRateInput && refs.pdfLaborRateInput.value !== (state.laborRate || "")) {
-    refs.pdfLaborRateInput.value = state.laborRate || "";
   }
   refs.refreshQuotesBtn.disabled =
     !signedIn || runtime.quoteBusy || runtime.quoteListBusy;
@@ -6458,15 +6435,7 @@ async function handlePrintBlank() {
   await exportContractPdf({ printBlank: true });
 }
 
-async function handlePrintLabor() {
-  await exportContractPdf({ printLabor: true });
-}
-
-function getContractPdfExportCopy({
-  printClean = false,
-  printBlank = false,
-  printLabor = false,
-} = {}) {
+function getContractPdfExportCopy({ printClean = false, printBlank = false } = {}) {
   if (printBlank) {
     return {
       pdfLabel: "blank contract PDF",
@@ -6485,15 +6454,6 @@ function getContractPdfExportCopy({
       popupBlocked: "Popup blocked by browser. Clean contract PDF downloaded instead.",
     };
   }
-  if (printLabor) {
-    return {
-      pdfLabel: "labor contract PDF",
-      opened:
-        "Labor contract PDF opened in a new tab. Use Download PDF to save it with the correct filename.",
-      downloaded: "Labor contract PDF downloaded.",
-      popupBlocked: "Popup blocked by browser. Labor contract PDF downloaded instead.",
-    };
-  }
   return {
     pdfLabel: "contract PDF",
     opened:
@@ -6503,32 +6463,12 @@ function getContractPdfExportCopy({
   };
 }
 
-async function exportContractPdf({
-  printClean = false,
-  printBlank = false,
-  printLabor = false,
-} = {}) {
-  if (printLabor) {
-    printClean = false;
-    printBlank = false;
-  }
-
+async function exportContractPdf({ printClean = false, printBlank = false } = {}) {
   syncQuoteMetaFromInputs();
   const validation = validateQuoteForSave();
   if (!validation.ok) {
     reportQuoteValidationFailure(validation);
     return;
-  }
-
-  if (printLabor) {
-    const laborRate = parseCurrencyLikeNumber(state.laborRate);
-    if (laborRate === null || laborRate <= 0) {
-      const message =
-        "Enter a labor rate greater than 0 for Installation & Steam in Admin Tools before printing with labor.";
-      setQuoteStatus(message, true);
-      showAppMessage(message);
-      return;
-    }
   }
 
   const pdfMake = window.pdfMake;
@@ -6541,9 +6481,8 @@ async function exportContractPdf({
 
   registerPdfFonts(pdfMake);
 
-  const exportCopy = getContractPdfExportCopy({ printClean, printBlank, printLabor });
+  const exportCopy = getContractPdfExportCopy({ printClean, printBlank });
   const { pdfLabel } = exportCopy;
-  const laborRate = printLabor ? parseCurrencyLikeNumber(state.laborRate) : 0;
 
   runtime.exportPdfBusy = true;
   renderQuoteWorkspace();
@@ -6563,15 +6502,12 @@ async function exportContractPdf({
       hideOrganization: state.pdfHideOrganization,
       printClean,
       printBlank,
-      printLabor,
-      laborRate,
     });
     const pdfBlob = await getPdfBlob(pdfMake.createPdf(documentDefinition));
     const pdfUrl = URL.createObjectURL(pdfBlob);
     const fileName = buildContractPdfFileName(contract, state.pdfOrganization, {
       printClean,
       printBlank,
-      printLabor,
       hideOrganization: state.pdfHideOrganization,
     });
 
@@ -7080,7 +7016,6 @@ function buildContractPdfFileName(
   {
     printClean = false,
     printBlank = false,
-    printLabor = false,
     hideOrganization = false,
   } = {},
 ) {
@@ -7096,9 +7031,7 @@ function buildContractPdfFileName(
     ? `${basePrefix} Blank`
     : printClean
       ? `${basePrefix} Clean`
-      : printLabor
-        ? `${basePrefix} Labor`
-        : basePrefix;
+      : basePrefix;
   const rawName = clientName ? `${prefix} - ${clientName}` : prefix;
 
   const safeName = rawName
@@ -7324,8 +7257,6 @@ function buildContractPdfDefinition(
     hidePaymentOptions = false,
     printClean = false,
     printBlank = false,
-    printLabor = false,
-    laborRate = 0,
     hideOrganization = false,
   } = {},
 ) {
@@ -7350,7 +7281,7 @@ function buildContractPdfDefinition(
         : "LUXESHADE Curtains & Blinds";
 
   // Order details: no vertical rules, thin rules between lines, room headings that
-  // stay attached to their first line, labor breakdown rows attached to their line.
+  // stay attached to their first line.
   const orderTableLayout = {
     hLineWidth: (lineIndex, node) => {
       const body = node.table.body;
@@ -7358,9 +7289,6 @@ function buildContractPdfDefinition(
         return 0;
       }
       if (body[lineIndex - 1]?.[0]?.isRoomRow) {
-        return 0;
-      }
-      if (body[lineIndex]?.[0]?.isDetailRow) {
         return 0;
       }
       return 0.5;
@@ -7455,8 +7383,6 @@ function buildContractPdfDefinition(
       body: buildContractPdfOrderTableBody(contract.lineItems, {
         headerFill: lightFill,
         printClean,
-        printLabor,
-        laborRate,
         accentTextColor,
         mutedColor,
       }),
@@ -8134,34 +8060,19 @@ function buildContractPdfDefinition(
   return contractPdfDefinition;
 }
 
-function shouldShowContractLineLaborBreakdown(item, printLabor, installationSteamRate) {
-  if (!printLabor || !Number.isFinite(installationSteamRate) || installationSteamRate <= 0) {
-    return false;
-  }
-  if (item.isMotorized || item.isFree) {
-    return false;
-  }
-  if (!Number.isFinite(item.billedSqft) || item.billedSqft <= 0) {
-    return false;
-  }
-  return true;
-}
-
 function buildContractPdfOrderTableBody(
   lineItems,
   {
     headerFill,
     printClean = false,
-    printLabor = false,
-    laborRate = 0,
     accentTextColor = "#000000",
     mutedColor = "#6b6158",
   } = {},
 ) {
   const columnCount = printClean ? 5 : 6;
 
-  // Column labels and the values under them are centered; room headings, notes and
-  // labor lines (spanning rows) stay left-aligned.
+  // Column labels and the values under them are centered; room headings
+  // (spanning rows) stay left-aligned.
   const buildHeaderCell = (text) => ({
     text,
     fillColor: headerFill,
@@ -8183,7 +8094,7 @@ function buildContractPdfOrderTableBody(
 
   const body = [headerRow];
 
-  // A row whose first cell spans the whole table (room headings, notes, labor lines).
+  // A row whose first cell spans the whole table (room headings).
   const buildSpanningRow = (cell) => {
     const row = [{ ...cell, colSpan: columnCount }];
     for (let spanIndex = 1; spanIndex < columnCount; spanIndex += 1) {
@@ -8203,22 +8114,8 @@ function buildContractPdfOrderTableBody(
   for (let index = 0; index < lineItems.length; index += 1) {
     const item = lineItems[index];
 
+    // Note rows are internal to the quote builder and never print.
     if (item.isNote) {
-      if (!printLabor || printClean) {
-        continue;
-      }
-      const noteText = item.note?.trim();
-      if (!noteText) {
-        continue;
-      }
-      body.push(
-        buildSpanningRow({
-          text: noteText,
-          font: "Roboto",
-          fontSize: 8.5,
-          color: mutedColor,
-        }),
-      );
       continue;
     }
 
@@ -8275,24 +8172,6 @@ function buildContractPdfOrderTableBody(
       });
     }
     body.push(dataRow);
-
-    if (!printClean && shouldShowContractLineLaborBreakdown(item, printLabor, laborRate)) {
-      const laborAmount = item.billedSqft * laborRate;
-      const billedSqftDisplay = item.billedSqft.toLocaleString("en-PH", {
-        maximumFractionDigits: 0,
-      });
-      const installLabel = `LABOR (INSTALLATION & STEAM): ${billedSqftDisplay} SQFT × ${formatPdfPesoAmount(laborRate)} = ${formatPdfPesoAmount(laborAmount)}`;
-      body.push(
-        buildSpanningRow({
-          text: installLabel,
-          font: "Roboto",
-          fontSize: 8.5,
-          color: mutedColor,
-          margin: [42, 0, 0, 0],
-          isDetailRow: true,
-        }),
-      );
-    }
   }
 
   return body;
