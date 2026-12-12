@@ -856,6 +856,14 @@ code {
   gap: 0.3rem;
 }
 
+/* Fill the column: a text input's default width (about 20 characters) would
+   otherwise spill over the neighbouring field. */
+.admin-warranty-grid input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 .admin-warranty-grid input:disabled {
   opacity: 0.55;
 }
