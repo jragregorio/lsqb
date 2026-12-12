@@ -216,10 +216,10 @@ const WARRANTY_DEFAULTS = {
   mechanismLifetime: true,
 };
 // Per-quote schedule printed in the contract Terms (tiles and Section 2), in working days.
-// Each is one number or a range ("12-14"): *_days is the low end and *_days_to the
+// Each is one number or a range ("12-15"): *_days is the low end and *_days_to the
 // high end (null for a single number).
 const SCHEDULE_COLUMNS = ["lead_time_days", "lead_time_days_to", "onsite_days", "onsite_days_to"];
-const SCHEDULE_DEFAULTS = { leadTimeDays: 12, leadTimeDaysTo: 14, onSiteDays: 1, onSiteDaysTo: 7 };
+const SCHEDULE_DEFAULTS = { leadTimeDays: 12, leadTimeDaysTo: 15, onSiteDays: 1, onSiteDaysTo: 7 };
 const SCHEDULE_MIN_DAYS = 1;
 const SCHEDULE_MAX_DAYS = 180;
 const WARRANTY_MIN_YEARS = 1;
@@ -546,7 +546,7 @@ async function bootstrap() {
     renderSummary();
   });
   // Warranty years: invalid entries snap back to the last valid value.
-  // Lead time and on-site work: one number or a range ("12-14"); an invalid entry keeps
+  // Lead time and on-site work: one number or a range ("12-15"); an invalid entry keeps
   // the previous value.
   refs.leadTimeDays?.addEventListener("change", (event) => {
     const range = parseScheduleDayRange(event.target.value);
@@ -5661,7 +5661,7 @@ function normalizeScheduleDays(value, fallback) {
   return days >= SCHEDULE_MIN_DAYS && days <= SCHEDULE_MAX_DAYS ? days : fallback;
 }
 
-// "20", "12-14", "12–14" or "12 to 14" -> { from, to } (to is null for a single number).
+// "20", "12-15", "12–15" or "12 to 15" -> { from, to } (to is null for a single number).
 // Returns null when either number is outside 1-180 or the range runs backwards.
 function parseScheduleDayRange(value) {
   const match = String(value ?? "")
@@ -5742,7 +5742,7 @@ function mapQuoteScheduleFromRow(row) {
   };
 }
 
-// "12–14 working days" / "20 working days" / "1 working day" (tiles).
+// "12–15 working days" / "20 working days" / "1 working day" (tiles).
 function formatScheduleDays({ from, to }) {
   if (to) {
     return `${from}–${to} working days`;
@@ -5750,7 +5750,7 @@ function formatScheduleDays({ from, to }) {
   return `${from} working ${from === 1 ? "day" : "days"}`;
 }
 
-// "12 to 14 working days" / "20 working days" (Section 2 sentences).
+// "12 to 15 working days" / "20 working days" (Section 2 sentences).
 function formatScheduleDaysInWords({ from, to }) {
   if (to) {
     return `${from} to ${to} working days`;
@@ -5762,7 +5762,7 @@ function isDefaultOnSiteSchedule({ from, to }) {
   return from === SCHEDULE_DEFAULTS.onSiteDays && to === SCHEDULE_DEFAULTS.onSiteDaysTo;
 }
 
-// Admin Tools lead time and on-site fields: "12-14" or "20".
+// Admin Tools lead time and on-site fields: "12-15" or "20".
 function syncScheduleControls() {
   if (!refs.leadTimeDays || !refs.onSiteDays) {
     return;
@@ -5776,8 +5776,8 @@ function syncScheduleControls() {
     const notStorable =
       Boolean(runtime.session) && quoteSchemaSupportChecked && !supportsScheduleColumns;
     refs.scheduleHint.textContent = notStorable
-      ? "Not saved with quotes yet: run the schedule SQL migration in Supabase. Until then this resets to 12-14 and 1-7 when a quote is reopened."
-      : "Working days. One number or a range, like 12-14. Printed in the contract's Terms (tiles and Section 2). Saved with this quote.";
+      ? "Not saved with quotes yet: run the schedule SQL migration in Supabase. Until then this resets to 12-15 and 1-7 when a quote is reopened."
+      : "Working days. One number or a range, like 12-15. Printed in the contract's Terms (tiles and Section 2). Saved with this quote.";
   }
 }
 
