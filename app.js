@@ -7877,12 +7877,18 @@ function buildContractPdfDefinition(
     },
   };
 
+  // Cover page (page 1 of the normal export only): logo centered a little above the
+  // middle, client block in the lower right. Page numbers start after it.
+  const showCoverPage =
+    !printClean && !printBlank && !hideOrganization && Boolean(branding.logoDataUrl);
+  const coverPageCount = showCoverPage ? 1 : 0;
+
   const contractPdfDefinition = {
     pageSize: "LETTER",
     pageMargins: [pageMargin, pageMargin, pageMargin, pageMargin],
     footer: printBlank
       ? undefined
-      : (currentPage, pageCount) => ({
+      : (currentPage, pageCount) => (showCoverPage && currentPage === 1 ? null : {
         margin: [pageMargin, 8, pageMargin, 0],
         stack: [
           ...(hideOrganization
@@ -7909,7 +7915,7 @@ function buildContractPdfDefinition(
               },
               {
                 width: "auto",
-                text: `Page ${currentPage} of ${pageCount}`,
+                text: `Page ${currentPage - coverPageCount} of ${pageCount - coverPageCount}`,
                 fontSize: 9,
                 color: accentTextColor,
                 alignment: "right",
@@ -7925,6 +7931,13 @@ function buildContractPdfDefinition(
       lineHeight: 1.25,
     },
     content: [
+      ...(showCoverPage
+        ? buildContractPdfCoverPage(contract, branding, {
+            accentTextColor,
+            mutedColor,
+            borderColor,
+          })
+        : []),
       {
         stack: [
           ...(branding.logoDataUrl
@@ -8227,6 +8240,20 @@ function buildContractPdfDefinition(
     contractPdfDefinition.background = (currentPage, pageSize) => {
       const safePageWidth = pageSize?.width || 612;
       const safePageHeight = pageSize?.height || 792;
+      // The cover gets a thin border instead of the watermark.
+      if (showCoverPage && currentPage === 1) {
+        return {
+          canvas: [{
+            type: "rect",
+            x: 18,
+            y: 18,
+            w: safePageWidth - 36,
+            h: safePageHeight - 36,
+            lineWidth: 0.6,
+            lineColor: borderColor,
+          }],
+        };
+      }
       return {
         image: branding.logoDataUrl,
         width: branding.watermarkWidth,
@@ -8241,6 +8268,90 @@ function buildContractPdfDefinition(
   }
 
   return contractPdfDefinition;
+}
+
+// Contract cover page (layout C): logo centered with its middle at 40% of the page height,
+// client block ("PREPARED FOR", name, accent rule, address, date) right-aligned in the
+// lower third, "QUOTATION & CONTRACT" at the bottom left. Absolutely positioned, then a
+// page break so the quote starts on page 2.
+function buildContractPdfCoverPage(contract, branding, { accentTextColor, mutedColor }) {
+  const pageWidth = 612;
+  const pageHeight = 792;
+  const sideMargin = 72;
+  const contractPageMargin = 43.2;
+  const logoWidth = 230;
+  const logoHeight = branding.logoWidth
+    ? (branding.logoHeight * logoWidth) / branding.logoWidth
+    : 0;
+  const clientName = String(contract.clientName || "").replace(/\s+/g, " ").trim();
+  const address = contract.clientAddress && contract.clientAddress !== "—" ? contract.clientAddress : "";
+  const accentRule = {
+    width: 60,
+    canvas: [{
+      type: "line",
+      x1: 0,
+      y1: 0,
+      x2: 60,
+      y2: 0,
+      lineWidth: 0.8,
+      lineColor: branding.accentColor,
+    }],
+  };
+
+  return [
+    {
+      image: branding.logoDataUrl,
+      width: logoWidth,
+      height: logoHeight,
+      absolutePosition: {
+        x: (pageWidth - logoWidth) / 2,
+        y: pageHeight * 0.4 - logoHeight / 2,
+      },
+    },
+    {
+      absolutePosition: { x: sideMargin, y: pageHeight * 0.7 },
+      // Absolutely positioned blocks run to the contract's 43.2pt page margin; the empty
+      // right column pulls the right edge in to 72pt, matching "QUOTATION & CONTRACT".
+      columns: [
+        {
+          width: "*",
+          stack: [
+            {
+              text: "PREPARED FOR",
+              fontSize: 8,
+              characterSpacing: 2.4,
+              color: accentTextColor,
+              alignment: "right",
+            },
+            {
+              text: clientName.toUpperCase(),
+              fontSize: 22,
+              characterSpacing: 2.2,
+              lineHeight: 1.1,
+              alignment: "right",
+              margin: [0, 8, 0, 10],
+            },
+            { columns: [{ width: "*", text: "" }, accentRule] },
+            ...(address
+              ? [{ text: address, fontSize: 10, color: mutedColor, alignment: "right", margin: [0, 10, 0, 2] }]
+              : [{ text: "", margin: [0, 8, 0, 0] }]),
+            ...(contract.quoteDate
+              ? [{ text: contract.quoteDate, fontSize: 10, color: mutedColor, alignment: "right" }]
+              : []),
+          ],
+        },
+        { width: sideMargin - contractPageMargin, text: "" },
+      ],
+    },
+    {
+      absolutePosition: { x: sideMargin, y: pageHeight - 56 },
+      text: "QUOTATION & CONTRACT",
+      fontSize: 8,
+      characterSpacing: 2,
+      color: mutedColor,
+    },
+    { text: "", pageBreak: "after" },
+  ];
 }
 
 function buildContractPdfOrderTableBody(
