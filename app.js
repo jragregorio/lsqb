@@ -8463,244 +8463,245 @@ function buildAcknowledgementReceiptFileName(
   return `${safeName || prefix}.pdf`;
 }
 
+// Receipt header logo relative to the quote's (110pt wide → about 84pt).
+const RECEIPT_LOGO_SCALE = 0.76;
+
 function buildAcknowledgementReceiptPdfDefinition(
   contract,
   assets,
   { organization = "luxe", hideOrganization = false } = {},
 ) {
+  // Same visual language as the Quotation PDF (buildContractPdfDefinition): title row
+  // with an accent rule, soft-filled client card, small accent section labels, thin
+  // outlined boxes, muted labels under signature lines, and the brand footer.
   const pageMargin = 43.2;
-  const summaryTableWidths = [340, 146];
   const branding = getContractPdfBranding(organization, assets, { hideOrganization });
   const { borderColor, accentColor, textColor, lightFill, accentFill } = branding;
+  const accentTextColor = mixHexColors(accentColor, "#000000", 0.22);
+  const mutedColor = mixHexColors(textColor, "#ffffff", 0.4);
+  const softFill = mixHexColors(lightFill, "#ffffff", 0.5);
+  const ruleColor = mixHexColors(borderColor, "#ffffff", 0.45);
+  const normalizedOrganization = normalizePdfOrganization(organization);
+  const brandShortName =
+    normalizedOrganization === "nds"
+      ? "NDS Trading"
+      : normalizedOrganization === "kk"
+        ? "Kurtina Kultura"
+        : "LUXESHADE";
+  const footerBrandName =
+    normalizedOrganization === "nds" || normalizedOrganization === "kk"
+      ? brandShortName
+      : "LUXESHADE Curtains & Blinds";
+  const representativeLabel = hideOrganization
+    ? "Received by (company representative)"
+    : `Received by (${brandShortName} representative)`;
 
-  const summaryTableLayout = {
-    hLineColor: () => borderColor,
-    vLineColor: () => borderColor,
-    hLineWidth: () => 0.75,
-    vLineWidth: () => 0.75,
-    paddingLeft: () => 10,
-    paddingRight: () => 10,
-    paddingTop: () => 10,
-    paddingBottom: () => 10,
-  };
-  const formFieldLayout = {
-    hLineWidth: (rowIndex) => (rowIndex === 0 ? 0 : 0.75),
-    vLineWidth: () => 0,
-    hLineColor: () => textColor,
-    paddingLeft: () => 0,
-    paddingRight: () => 0,
-    paddingTop: () => 0,
-    paddingBottom: () => 6,
-  };
-  const receiptBlockLayout = {
-    hLineColor: () => borderColor,
-    vLineColor: () => borderColor,
-    hLineWidth: () => 0.75,
-    vLineWidth: () => 0.75,
-    paddingLeft: () => 14,
-    paddingRight: () => 14,
-    paddingTop: () => 12,
-    paddingBottom: () => 14,
-  };
-  const documentHeadingLayout = {
-    hLineWidth: (rowIndex, node) =>
-      rowIndex === node.table.body.length ? 1.1 : 0,
+  const headerRuleLayout = {
+    hLineWidth: (lineIndex, node) => (lineIndex === node.table.body.length ? 1.2 : 0),
     vLineWidth: () => 0,
     hLineColor: () => accentColor,
     paddingLeft: () => 0,
     paddingRight: () => 0,
     paddingTop: () => 0,
-    paddingBottom: () => 6,
+    paddingBottom: () => 8,
   };
-  const sectionHeadingLayout = {
+  const clientCardLayout = {
     hLineWidth: () => 0,
     vLineWidth: () => 0,
-    paddingLeft: () => 10,
-    paddingRight: () => 10,
-    paddingTop: () => 5,
-    paddingBottom: () => 5,
+    fillColor: () => softFill,
+    paddingLeft: () => 16,
+    paddingRight: () => 16,
+    paddingTop: (rowIndex) => (rowIndex === 0 ? 12 : 4),
+    paddingBottom: (rowIndex, node) => (rowIndex === node.table.body.length - 1 ? 12 : 4),
+  };
+  const outlinedBoxLayout = {
+    hLineWidth: () => CONTRACT_TABLE_LINE_WIDTH,
+    vLineWidth: () => CONTRACT_TABLE_LINE_WIDTH,
+    hLineColor: () => borderColor,
+    vLineColor: () => borderColor,
+    paddingLeft: () => 14,
+    paddingRight: () => 14,
+    paddingTop: () => 9,
+    paddingBottom: () => 9,
+  };
+  // A blank line to write on, with its muted label underneath (like the quote's
+  // signature lines). The line stretches to the column width.
+  const writeLineLayout = {
+    hLineWidth: (lineIndex, node) => (lineIndex === node.table.body.length ? 0.8 : 0),
+    vLineWidth: () => 0,
+    hLineColor: () => textColor,
+    paddingLeft: () => 0,
+    paddingRight: () => 0,
+    paddingTop: () => 0,
+    paddingBottom: () => 0,
   };
 
-  const buildField = (label, value) => ({
-    table: {
-      widths: [100, "*"],
-      body: [[
-        { text: label, color: textColor, margin: [0, 4, 8, 0] },
-        { text: value, color: textColor, margin: [0, 0, 0, 0] },
-      ]],
-    },
-    layout: formFieldLayout,
-    margin: [0, 0, 0, 10],
+  const sectionLabel = (text, extra = {}) => ({
+    text,
+    fontSize: 9,
+    characterSpacing: 1.2,
+    color: accentTextColor,
+    margin: [0, 0, 0, 4],
+    ...extra,
   });
-
-  const buildDocumentHeading = (title) => ({
-    table: {
-      widths: ["*"],
-      body: [[{
-        text: title.toUpperCase(),
-        bold: true,
-        fontSize: 13,
-        characterSpacing: 0.35,
-        color: textColor,
-      }]],
-    },
-    layout: documentHeadingLayout,
-    margin: [0, 0, 0, 10],
-  });
-
-  const buildSectionHeading = (title, { topMargin = 0 } = {}) => ({
-    table: {
-      widths: ["*"],
-      body: [[{
-        text: title.toUpperCase(),
-        bold: true,
-        fontSize: 11,
-        characterSpacing: 0.2,
-        color: textColor,
-        fillColor: lightFill,
-      }]],
-    },
-    layout: sectionHeadingLayout,
-    margin: [0, topMargin, 0, 10],
-  });
-
-  const buildSignatureColumns = () => ({
-    columns: [
-      {
-        width: "*",
-        stack: [
-          { text: "", margin: [0, 0, 0, 26] },
-          {
-            canvas: [{
-              type: "line",
-              x1: 0,
-              y1: 0,
-              x2: 200,
-              y2: 0,
-              lineWidth: 1,
-              lineColor: textColor,
-            }],
-          },
-          { text: "Received By (Company Representative)", margin: [0, 6, 0, 0] },
-        ],
-      },
-      { width: 24, text: "" },
-      {
-        width: "*",
-        stack: [
-          { text: "", margin: [0, 0, 0, 26] },
-          {
-            canvas: [{
-              type: "line",
-              x1: 0,
-              y1: 0,
-              x2: 200,
-              y2: 0,
-              lineWidth: 1,
-              lineColor: textColor,
-            }],
-          },
-          { text: "Acknowledged By (Client)", margin: [0, 6, 0, 0] },
-        ],
-      },
+  const buildClientCell = (label, value, { font } = {}) => ({
+    stack: [
+      { text: label, fontSize: 8, characterSpacing: 0.8, color: mutedColor },
+      { text: value, fontSize: 10.5, margin: [0, 2, 0, 0], ...(font ? { font } : {}) },
     ],
-    margin: [0, 4, 0, 0],
+  });
+  const buildSummaryTile = (label, amount, note, { fillColor } = {}) => ({
+    stack: [
+      { text: label, fontSize: 7.5, characterSpacing: 0.7, color: accentTextColor },
+      {
+        text: formatPdfPesoAmount(amount),
+        font: "Roboto",
+        bold: true,
+        fontSize: 12,
+        margin: [0, 3, 0, 0],
+      },
+      { text: note, fontSize: 7.5, color: mutedColor, margin: [0, 1, 0, 0] },
+    ],
+    ...(fillColor ? { fillColor } : {}),
+  });
+  const buildWriteLine = (label, { topGap = 15 } = {}) => ({
+    width: "*",
+    stack: [
+      {
+        table: {
+          widths: ["*"],
+          body: [[{ text: " ", fontSize: 2, lineHeight: 1, margin: [0, topGap, 0, 0] }]],
+        },
+        layout: writeLineLayout,
+      },
+      { text: label, fontSize: 8, color: mutedColor, margin: [0, 4, 0, 0] },
+    ],
   });
 
-  const buildPaymentReceiptBlock = ({ title, amount, descriptor }) => ({
+  const clientContactLine =
+    [contract.contactNumber, contract.emailAddress]
+      .filter((value) => value && value !== "—")
+      .join("   ·   ") || "—";
+
+  const buildPaymentReceiptBlock = ({ number, title, amount, descriptor }) => ({
+    unbreakable: true,
+    margin: [0, 0, 0, 10],
     table: {
       widths: ["*"],
       body: [[{
         stack: [
-          {
-            text: title.toUpperCase(),
-            bold: true,
-            fontSize: 11,
-            characterSpacing: 0.25,
-            color: accentColor,
-            margin: [0, 0, 0, 8],
-          },
-          {
-            table: {
-              widths: ["*", "auto"],
-              body: [[
-                { text: "Amount Due", bold: true },
-                {
-                  text: formatPdfPesoAmount(amount),
-                  font: "Roboto",
-                  bold: true,
-                  fontSize: 13,
-                  alignment: "right",
-                  fillColor: accentFill,
-                },
-              ]],
-            },
-            layout: {
-              hLineColor: () => borderColor,
-              vLineColor: () => borderColor,
-              hLineWidth: () => 0.6,
-              vLineWidth: () => 0.6,
-              paddingLeft: () => 8,
-              paddingRight: () => 8,
-              paddingTop: () => 6,
-              paddingBottom: () => 6,
-            },
-            margin: [0, 0, 0, 10],
-          },
-          {
-            text: [
-              { text: "Received from " },
-              { text: contract.clientName, bold: true },
-              { text: " the sum stated above as the " },
-              { text: descriptor, bold: true },
-              { text: " for the project located at " },
-              { text: contract.clientAddress, bold: true },
-              { text: "." },
-            ],
-            margin: [0, 0, 0, 10],
-            lineHeight: 1.3,
-          },
           {
             columns: [
               {
                 width: "*",
-                stack: [
-                  buildField("Date Received", " "),
-                  buildField("Payment Method", " "),
-                ],
+                text: `${number} · ${title.toUpperCase()}`,
+                fontSize: 9.2,
+                characterSpacing: 0.6,
+                color: accentTextColor,
+                margin: [0, 6, 0, 0],
               },
-              { width: 18, text: "" },
               {
-                width: "*",
-                stack: [
-                  buildField("Reference No.", " "),
-                  buildField("Notes", " "),
-                ],
+                width: "auto",
+                table: {
+                  body: [[{
+                    text: formatPdfPesoAmount(amount),
+                    font: "Roboto",
+                    bold: true,
+                    fontSize: 13,
+                    alignment: "right",
+                    fillColor: accentFill,
+                  }]],
+                },
+                layout: {
+                  hLineWidth: () => 0,
+                  vLineWidth: () => 0,
+                  paddingLeft: () => 10,
+                  paddingRight: () => 10,
+                  paddingTop: () => 5,
+                  paddingBottom: () => 5,
+                },
               },
             ],
-            columnGap: 18,
+            columnGap: 12,
+            margin: [0, 0, 0, 8],
           },
-          buildSignatureColumns(),
+          {
+            text: [
+              "Received from ",
+              { text: contract.clientName, font: "Roboto", bold: true },
+              " the amount above as the ",
+              { text: descriptor, bold: true },
+              // The project address is in the client card above; repeating it here
+              // can wrap long addresses and push the second receipt to a new page.
+              " for this project.",
+            ],
+            fontSize: 9.5,
+            lineHeight: 1.35,
+            margin: [0, 0, 0, 2],
+          },
+          {
+            columns: [
+              buildWriteLine("Date received"),
+              buildWriteLine("Payment method"),
+              buildWriteLine("Reference no."),
+              buildWriteLine("Notes"),
+            ],
+            columnGap: 14,
+          },
+          {
+            columns: [
+              buildWriteLine(representativeLabel, { topGap: 22 }),
+              buildWriteLine("Acknowledged by (client signature over printed name)", {
+                topGap: 22,
+              }),
+            ],
+            columnGap: 28,
+          },
         ],
       }]],
     },
-    layout: receiptBlockLayout,
-    unbreakable: true,
-    margin: [0, 0, 0, 14],
+    layout: outlinedBoxLayout,
   });
 
   const receiptPdfDefinition = {
     pageSize: "LETTER",
     pageMargins: [pageMargin, pageMargin, pageMargin, pageMargin],
-    footer(currentPage, pageCount) {
-      return {
-        text: `Page ${currentPage} of ${pageCount}`,
-        alignment: "right",
-        color: accentColor,
-        fontSize: 9,
-        margin: [pageMargin, 12, pageMargin, 22],
-      };
-    },
+    footer: (currentPage, pageCount) => ({
+      margin: [pageMargin, 8, pageMargin, 0],
+      stack: [
+        ...(hideOrganization
+          ? []
+          : [{
+            canvas: [{
+              type: "line",
+              x1: 0,
+              y1: 0,
+              x2: 612 - pageMargin * 2,
+              y2: 0,
+              lineWidth: 0.5,
+              lineColor: ruleColor,
+            }],
+            margin: [0, 0, 0, 6],
+          }]),
+        {
+          columns: [
+            {
+              width: "*",
+              text: hideOrganization ? "" : footerBrandName,
+              fontSize: 8.5,
+              color: mutedColor,
+            },
+            {
+              width: "auto",
+              text: `Page ${currentPage} of ${pageCount}`,
+              fontSize: 9,
+              color: accentTextColor,
+              alignment: "right",
+            },
+          ],
+        },
+      ],
+    }),
     defaultStyle: {
       font: "TenorSans",
       fontSize: 10,
@@ -8708,94 +8709,99 @@ function buildAcknowledgementReceiptPdfDefinition(
       lineHeight: 1.25,
     },
     content: [
+      // The logo is a little smaller than on the quote so both receipts stay on one
+      // page even with a long client name and a three-line address.
       ...(branding.logoDataUrl
         ? [{
           image: branding.logoDataUrl,
-          width: branding.logoWidth,
-          height: branding.logoHeight,
+          width: Math.round(branding.logoWidth * RECEIPT_LOGO_SCALE),
+          height: Math.round(branding.logoHeight * RECEIPT_LOGO_SCALE),
           alignment: "center",
-          margin: [0, 0, 0, 10],
+          margin: [0, 0, 0, 8],
         }]
         : []),
       {
-        text: "ACKNOWLEDGEMENT RECEIPT",
-        alignment: "center",
-        fontSize: 12,
-        characterSpacing: 1.2,
-        margin: [0, 0, 0, 22],
+        table: {
+          widths: ["*", "auto"],
+          body: [[
+            { text: "ACKNOWLEDGEMENT RECEIPT", fontSize: 18, characterSpacing: 2.2 },
+            {
+              text: [
+                { text: "Date   ", fontSize: 9, color: mutedColor },
+                { text: contract.quoteDate, font: "Roboto", fontSize: 10 },
+              ],
+              alignment: "right",
+              margin: [0, 7, 0, 0],
+            },
+          ]],
+        },
+        layout: headerRuleLayout,
+        margin: [0, 4, 0, 12],
       },
-      {
-        columns: [
-          {
-            width: "*",
-            stack: [
-              buildField("Date", contract.quoteDate),
-              buildField("Client's Name", contract.clientName),
-              buildField("Contact No.", contract.contactNumber),
-            ],
-          },
-          { width: 18, text: "" },
-          {
-            width: "*",
-            stack: [
-              buildField("Client's Address", contract.clientAddress),
-              buildField(contract.projectProfessionalLabel, contract.projectArchitect),
-              buildField("Email Address", contract.emailAddress),
-            ],
-          },
-        ],
-        columnGap: 18,
-      },
-      buildSectionHeading("Payment Summary", { topMargin: 8 }),
       {
         table: {
-          widths: summaryTableWidths,
+          widths: ["*", "*"],
           body: [
             [
-              { text: "Contract Total", bold: true },
-              {
-                text: formatPdfPesoAmount(contract.finalTotal),
-                font: "Roboto",
-                alignment: "right",
-              },
+              buildClientCell("CLIENT", contract.clientName),
+              buildClientCell("PROJECT ADDRESS", contract.clientAddress),
             ],
             [
-              { text: `${contract.downPaymentPercent}% Downpayment`, bold: true },
-              {
-                text: formatPdfPesoAmount(contract.downpayment),
-                font: "Roboto",
-                alignment: "right",
-              },
-            ],
-            [
-              {
-                text: `${contract.remainingPercent}% Final Payment`,
-                bold: true,
-                fillColor: accentFill,
-              },
-              {
-                text: formatPdfPesoAmount(contract.remainingBalance),
-                font: "Roboto",
-                bold: true,
-                alignment: "right",
-                fillColor: accentFill,
-              },
+              buildClientCell("CONTACT", clientContactLine, { font: "Roboto" }),
+              buildClientCell(
+                String(contract.projectProfessionalLabel || "").toUpperCase(),
+                contract.projectArchitect,
+              ),
             ],
           ],
         },
-        layout: summaryTableLayout,
-        margin: [0, 0, 0, 18],
+        layout: clientCardLayout,
       },
-      buildDocumentHeading("Acknowledgement of Payments"),
+      sectionLabel("PAYMENT SUMMARY", { margin: [0, 12, 0, 6] }),
+      {
+        // Three tiles like the quote's Terms "at a glance" strip; white rules read as
+        // gaps, and the contract total tile carries the accent fill.
+        table: {
+          widths: ["*", "*", "*"],
+          body: [[
+            buildSummaryTile(
+              `${contract.downPaymentPercent}% DOWN PAYMENT`,
+              contract.downpayment,
+              "Upon signing",
+            ),
+            buildSummaryTile(
+              `${contract.remainingPercent}% BALANCE`,
+              contract.remainingBalance,
+              "On installation day",
+            ),
+            buildSummaryTile("CONTRACT TOTAL", contract.finalTotal, "Grand total", {
+              fillColor: accentFill,
+            }),
+          ]],
+        },
+        layout: {
+          hLineWidth: () => 0,
+          vLineWidth: (lineIndex) => (lineIndex === 0 || lineIndex === 3 ? 0 : 6),
+          vLineColor: () => "#ffffff",
+          fillColor: () => softFill,
+          paddingLeft: () => 12,
+          paddingRight: () => 12,
+          paddingTop: () => 8,
+          paddingBottom: () => 8,
+        },
+      },
+      sectionLabel("ACKNOWLEDGEMENT OF PAYMENTS", { margin: [0, 14, 0, 8] }),
       buildPaymentReceiptBlock({
-        title: `${contract.downPaymentPercent}% Downpayment`,
+        number: "1",
+        title: `${contract.downPaymentPercent}% Down Payment`,
         amount: contract.downpayment,
-        descriptor: `${contract.downPaymentPercent}% Downpayment`,
+        descriptor: `${contract.downPaymentPercent}% down payment`,
       }),
       buildPaymentReceiptBlock({
+        number: "2",
         title: `${contract.remainingPercent}% Final Payment`,
         amount: contract.remainingBalance,
-        descriptor: `${contract.remainingPercent}% Final Payment`,
+        descriptor: `${contract.remainingPercent}% final payment`,
       }),
     ],
   };
