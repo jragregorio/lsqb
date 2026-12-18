@@ -3140,6 +3140,11 @@ tbody tr.measurement-row--drag-over {
     display: none;
   }
 
+  /* No room in the three-button dropdown; the main toolbar still has Blank Receipt. */
+  #active-blank-receipt-btn {
+    display: none;
+  }
+
   .active-quote-bar.is-actions-open .active-quote-bar-inner::after {
     content: "";
     position: absolute;

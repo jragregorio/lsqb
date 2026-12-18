@@ -266,6 +266,7 @@ const refs = {
   activeQuoteSaveBtn: document.querySelector("#active-save-quote-btn"),
   activeExportPdfBtn: document.querySelector("#active-export-pdf-btn"),
   activeAcknowledgementReceiptBtn: document.querySelector("#active-acknowledgement-receipt-btn"),
+  activeBlankReceiptBtn: document.querySelector("#active-blank-receipt-btn"),
   unloadQuoteBtn: document.querySelector("#unload-quote-btn"),
   activeQuoteMoreBtn: document.querySelector("#active-quote-more-btn"),
   materialTotalsToggle: document.querySelector("#material-totals-toggle"),
@@ -319,6 +320,7 @@ const refs = {
   quoteToolbarGroups: document.querySelector(".quote-toolbar-groups"),
   exportPdfBtn: document.querySelector("#export-pdf-btn"),
   acknowledgementReceiptBtn: document.querySelector("#acknowledgement-receipt-btn"),
+  blankReceiptBtn: document.querySelector("#blank-receipt-btn"),
   refreshQuotesBtn: document.querySelector("#refresh-quotes-btn"),
   currentQuoteLabel: document.querySelector("#current-quote-label"),
   currentQuoteStatus: document.querySelector("#current-quote-status"),
@@ -699,6 +701,9 @@ async function bootstrap() {
   refs.activeAcknowledgementReceiptBtn?.addEventListener("click", () => {
     void handleAcknowledgementReceipt();
   });
+  refs.activeBlankReceiptBtn?.addEventListener("click", () => {
+    void handleAcknowledgementReceipt({ blank: true });
+  });
   refs.unloadQuoteBtn?.addEventListener("click", handleUnloadQuote);
   refs.saveQuoteBtn.addEventListener("click", () => {
     void handleSaveQuote();
@@ -708,6 +713,9 @@ async function bootstrap() {
   });
   refs.acknowledgementReceiptBtn?.addEventListener("click", () => {
     void handleAcknowledgementReceipt();
+  });
+  refs.blankReceiptBtn?.addEventListener("click", () => {
+    void handleAcknowledgementReceipt({ blank: true });
   });
   refs.refreshQuotesBtn.addEventListener("click", () =>
     refreshSavedQuotes({ showAlertOnFailure: true }),
@@ -2616,12 +2624,20 @@ function renderActiveQuoteBar() {
   if (refs.activeAcknowledgementReceiptBtn) {
     refs.activeAcknowledgementReceiptBtn.disabled =
       runtime.quoteBusy ||
-      runtime.acknowledgementReceiptBusy ||
+      Boolean(runtime.acknowledgementReceiptBusy) ||
       !isQuoteWorkspaceActive();
     refs.activeAcknowledgementReceiptBtn.textContent =
-      runtime.acknowledgementReceiptBusy
+      runtime.acknowledgementReceiptBusy === "filled"
         ? "Preparing Receipt..."
         : "Ack Receipt";
+  }
+  // The blank receipt needs no quote, so it stays available with none open.
+  if (refs.activeBlankReceiptBtn) {
+    refs.activeBlankReceiptBtn.disabled = Boolean(runtime.acknowledgementReceiptBusy);
+    refs.activeBlankReceiptBtn.textContent =
+      runtime.acknowledgementReceiptBusy === "blank"
+        ? "Preparing Receipt..."
+        : "Blank Receipt";
   }
   refs.unloadQuoteBtn.disabled = runtime.quoteBusy;
   syncQuoteStickyStack();
@@ -2743,12 +2759,20 @@ function renderQuoteWorkspace() {
   if (refs.acknowledgementReceiptBtn) {
     refs.acknowledgementReceiptBtn.disabled =
       runtime.quoteBusy ||
-      runtime.acknowledgementReceiptBusy ||
+      Boolean(runtime.acknowledgementReceiptBusy) ||
       !isQuoteWorkspaceActive();
     refs.acknowledgementReceiptBtn.textContent =
-      runtime.acknowledgementReceiptBusy
+      runtime.acknowledgementReceiptBusy === "filled"
         ? "Preparing Receipt..."
         : "Ack Receipt";
+  }
+  // The blank receipt needs no quote, so it stays available with none open.
+  if (refs.blankReceiptBtn) {
+    refs.blankReceiptBtn.disabled = Boolean(runtime.acknowledgementReceiptBusy);
+    refs.blankReceiptBtn.textContent =
+      runtime.acknowledgementReceiptBusy === "blank"
+        ? "Preparing Receipt..."
+        : "Blank Receipt";
   }
   if (refs.printCleanBtn) {
     refs.printCleanBtn.disabled =
@@ -8471,12 +8495,16 @@ function buildContractPdfOrderTableBody(
   return body;
 }
 
-async function handleAcknowledgementReceipt() {
+async function handleAcknowledgementReceipt({ blank = false } = {}) {
   syncQuoteMetaFromInputs();
-  const validation = validateQuoteForSave();
-  if (!validation.ok) {
-    reportQuoteValidationFailure(validation);
-    return;
+  // The blank receipt is a form to fill in by hand: it needs no quote data, so
+  // it skips validation and works even with no quote open.
+  if (!blank) {
+    const validation = validateQuoteForSave();
+    if (!validation.ok) {
+      reportQuoteValidationFailure(validation);
+      return;
+    }
   }
 
   const pdfMake = window.pdfMake;
@@ -8490,7 +8518,7 @@ async function handleAcknowledgementReceipt() {
 
   registerPdfFonts(pdfMake);
 
-  runtime.acknowledgementReceiptBusy = true;
+  runtime.acknowledgementReceiptBusy = blank ? "blank" : "filled";
   renderQuoteWorkspace();
   setQuoteStatus("Preparing acknowledgement receipt (1/3)...");
 
@@ -8498,7 +8526,7 @@ async function handleAcknowledgementReceipt() {
 
   try {
     setQuoteStatus("Loading PDF assets (2/3)...");
-    const contract = buildContractPreviewData();
+    const contract = blank ? buildBlankReceiptData() : buildContractPreviewData();
     const assets = await loadContractPdfAssets();
     setQuoteStatus("Rendering receipt (3/3)...");
     const documentDefinition = buildAcknowledgementReceiptPdfDefinition(
@@ -8507,6 +8535,7 @@ async function handleAcknowledgementReceipt() {
       {
         organization: state.pdfOrganization,
         hideOrganization: state.pdfHideOrganization,
+        blank,
       },
     );
     const pdfBlob = await getPdfBlob(pdfMake.createPdf(documentDefinition));
@@ -8514,7 +8543,7 @@ async function handleAcknowledgementReceipt() {
     const fileName = buildAcknowledgementReceiptFileName(
       contract,
       state.pdfOrganization,
-      { hideOrganization: state.pdfHideOrganization },
+      { hideOrganization: state.pdfHideOrganization, blank },
     );
 
     if (openPdfPreviewWindow(popupWindow, pdfUrl, fileName)) {
@@ -8547,14 +8576,26 @@ async function handleAcknowledgementReceipt() {
   }
 }
 
+// Only the payment split carries over from an open quote (50/50 otherwise);
+// every client, date and amount field is left blank to write in by hand.
+function buildBlankReceiptData() {
+  const downPaymentPercent = getDownPaymentPercent();
+  return {
+    clientName: "",
+    downPaymentPercent,
+    remainingPercent: 100 - downPaymentPercent,
+  };
+}
+
 function buildAcknowledgementReceiptFileName(
   contract,
   organization = "luxe",
-  { hideOrganization = false } = {},
+  { hideOrganization = false, blank = false } = {},
 ) {
   const clientName = contract.clientName.replace(/\s+/g, " ").trim();
+  const receiptName = blank ? "Blank Acknowledgement Receipt" : "Acknowledgement Receipt";
   const prefix = hideOrganization
-    ? "Acknowledgement Receipt"
+    ? receiptName
     : (() => {
       const orgPrefix =
         organization === "nds"
@@ -8562,7 +8603,7 @@ function buildAcknowledgementReceiptFileName(
           : organization === "kk"
             ? "KK"
             : "LUXESHADE";
-      return `${orgPrefix} Acknowledgement Receipt`;
+      return `${orgPrefix} ${receiptName}`;
     })();
   const rawName = clientName ? `${prefix} - ${clientName}` : prefix;
 
@@ -8580,7 +8621,7 @@ const RECEIPT_LOGO_SCALE = 0.76;
 function buildAcknowledgementReceiptPdfDefinition(
   contract,
   assets,
-  { organization = "luxe", hideOrganization = false } = {},
+  { organization = "luxe", hideOrganization = false, blank = false } = {},
 ) {
   // Same visual language as the Quotation PDF (buildContractPdfDefinition): title row
   // with an accent rule, soft-filled client card, small accent section labels, thin
@@ -8655,22 +8696,53 @@ function buildAcknowledgementReceiptPdfDefinition(
     margin: [0, 0, 0, 4],
     ...extra,
   });
+  // Blank receipt: a ruled line to write on in place of a value. topGap leaves
+  // room for handwriting above the line.
+  const buildBlankLine = ({ topGap = 14, prefix = "" } = {}) => {
+    const line = {
+      table: {
+        widths: ["*"],
+        body: [[{ text: " ", fontSize: 2, lineHeight: 1, margin: [0, topGap, 0, 0] }]],
+      },
+      layout: writeLineLayout,
+    };
+    if (!prefix) {
+      return line;
+    }
+    return {
+      columns: [
+        {
+          width: "auto",
+          text: prefix,
+          font: "Roboto",
+          bold: true,
+          fontSize: 12,
+          margin: [0, topGap - 10, 4, 0],
+        },
+        { width: "*", stack: [line] },
+      ],
+    };
+  };
   const buildClientCell = (label, value, { font } = {}) => ({
     stack: [
       { text: label, fontSize: 8, characterSpacing: 0.8, color: mutedColor },
-      { text: value, fontSize: 10.5, margin: [0, 2, 0, 0], ...(font ? { font } : {}) },
+      blank
+        ? { ...buildBlankLine({ topGap: 14 }), margin: [0, 2, 0, 0] }
+        : { text: value, fontSize: 10.5, margin: [0, 2, 0, 0], ...(font ? { font } : {}) },
     ],
   });
   const buildSummaryTile = (label, amount, note, { fillColor } = {}) => ({
     stack: [
       { text: label, fontSize: 7.5, characterSpacing: 0.7, color: accentTextColor },
-      {
-        text: formatPdfPesoAmount(amount),
-        font: "Roboto",
-        bold: true,
-        fontSize: 12,
-        margin: [0, 3, 0, 0],
-      },
+      blank
+        ? { ...buildBlankLine({ topGap: 16, prefix: "\u20B1" }), margin: [0, 3, 0, 0] }
+        : {
+          text: formatPdfPesoAmount(amount),
+          font: "Roboto",
+          bold: true,
+          fontSize: 12,
+          margin: [0, 3, 0, 0],
+        },
       { text: note, fontSize: 7.5, color: mutedColor, margin: [0, 1, 0, 0] },
     ],
     ...(fillColor ? { fillColor } : {}),
@@ -8714,12 +8786,15 @@ function buildAcknowledgementReceiptPdfDefinition(
               {
                 width: "auto",
                 table: {
+                  // Blank: a fixed-width filled box with just the peso sign, room
+                  // to write the amount in.
+                  ...(blank ? { widths: [120] } : {}),
                   body: [[{
-                    text: formatPdfPesoAmount(amount),
+                    text: blank ? "\u20B1" : formatPdfPesoAmount(amount),
                     font: "Roboto",
                     bold: true,
                     fontSize: 13,
-                    alignment: "right",
+                    alignment: blank ? "left" : "right",
                     fillColor: accentFill,
                   }]],
                 },
@@ -8739,7 +8814,9 @@ function buildAcknowledgementReceiptPdfDefinition(
           {
             text: [
               "Received from ",
-              { text: contract.clientName, font: "Roboto", bold: true },
+              blank
+                ? { text: "_".repeat(36), color: mutedColor }
+                : { text: contract.clientName, font: "Roboto", bold: true },
               " the amount above as the ",
               { text: descriptor, bold: true },
               // The project address is in the client card above; repeating it here
@@ -8839,7 +8916,9 @@ function buildAcknowledgementReceiptPdfDefinition(
             {
               text: [
                 { text: "Date   ", fontSize: 9, color: mutedColor },
-                { text: contract.quoteDate, font: "Roboto", fontSize: 10 },
+                blank
+                  ? { text: "_".repeat(16), fontSize: 10, color: mutedColor }
+                  : { text: contract.quoteDate, font: "Roboto", fontSize: 10 },
               ],
               alignment: "right",
               margin: [0, 7, 0, 0],
@@ -8860,7 +8939,9 @@ function buildAcknowledgementReceiptPdfDefinition(
             [
               buildClientCell("CONTACT", clientContactLine, { font: "Roboto" }),
               buildClientCell(
-                String(contract.projectProfessionalLabel || "").toUpperCase(),
+                blank
+                  ? "ARCHITECT / INTERIOR DESIGNER"
+                  : String(contract.projectProfessionalLabel || "").toUpperCase(),
                 contract.projectArchitect,
               ),
             ],
